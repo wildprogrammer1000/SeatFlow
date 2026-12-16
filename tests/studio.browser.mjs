@@ -37,7 +37,23 @@ const fixture = {
   poster: null,
 };
 await edit(fixture, 403, guest);
+await edit({ ...fixture, poster: "data:image/png;base64,YWJj" }, 400);
+await edit(
+  {
+    ...fixture,
+    poster: "https://storage.seungjuh.com/other-service/image.png",
+  },
+  400,
+);
 const temp = await edit(fixture);
+await edit(
+  {
+    ...fixture,
+    id: temp.id,
+    poster: "https://storage.seungjuh.com/seatflow/posters/test.jpg",
+  },
+  400,
+);
 await edit({ ...fixture, id: temp.id, title: "수정" });
 assert.equal((await request(guest, "/performances/" + temp.id)).status, 404);
 await edit({ action: "delete", id: temp.id });
@@ -74,6 +90,14 @@ const ctx = await browser.newContext({
 const page = await ctx.newPage(),
   errors = [];
 await routeLive(page, api);
+await ctx.route(
+  "https://storage.seungjuh.com/seatflow-local/posters/**",
+  (route) =>
+    route.fulfill({
+      path: "apps/web/public/seatflow-share.png",
+      contentType: "image/png",
+    }),
+);
 page.on("pageerror", (e) => {
   console.error(e.message);
   errors.push(e.message);
@@ -192,7 +216,17 @@ try {
     await page.getByAltText("포스터 미리보기").waitFor();
   }
   await save("공연 등록");
-  if (!film) await save("변경 저장");
+  if (!film) {
+    const savedPoster = async () =>
+      (await studio()).events.find((e) => e.title === "한강의 밤").poster;
+    const url = await savedPoster();
+    assert.match(
+      url,
+      /^https:\/\/storage\.seungjuh\.com\/seatflow-local\/posters\/[a-f0-9]{64}\.png$/,
+    );
+    await save("변경 저장");
+    assert.equal(await savedPoster(), url);
+  }
   const date = (days) =>
     new Date(Date.now() + days * 86400000 + 32400000)
       .toISOString()
@@ -252,8 +286,12 @@ try {
   await edit({ ...stop, paused: false });
   await auth(guest);
   await page.goto(web + "/?performance=" + event.id + "&showtime=" + showId);
-  if (!film)
-    await page.locator('.detail .print img[src^="data:image/png"]').waitFor();
+  if (!film) {
+    const image = page.locator(".detail .print img");
+    await image.waitFor();
+    assert.equal(await image.getAttribute("src"), event.poster);
+    await image.evaluate((img) => img.decode());
+  }
   await click("예매하기");
   const map = page.locator(".mapSurface");
   await map.waitFor();

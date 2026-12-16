@@ -506,7 +506,11 @@ function Panel() {
                   ))}
                 </aside>
                 <div className="columns">
-                  <Details key={item?.id} item={item} run={run} />
+                  <Details
+                    key={item?.id + ":" + item?.poster}
+                    item={item}
+                    run={run}
+                  />
                   {item ? (
                     <Schedule
                       key={"schedule:" + item.id}

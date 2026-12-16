@@ -1,3 +1,4 @@
+import { uploadPoster } from "./posters";
 import { committed } from "./live";
 import {
   BadRequestException,
@@ -37,11 +38,7 @@ const command = z.discriminatedUnion("action", [
     genre: str(30),
     minutes: z.number().int().min(1).max(1440),
     description: str(5000),
-    poster: z
-      .string()
-      .max(700000)
-      .regex(/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+=*$/)
-      .nullable(),
+    poster: z.string().min(1).max(700000).nullable(),
   }),
   z.object({
     action: z.literal("visibility"),
@@ -136,6 +133,24 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
       "필수 항목과 날짜, 좌석 수, 가격을 확인하세요.",
     );
   const c = parsed.data;
+  let retainedPoster: string | null = null;
+  if (c.action === "save" && c.poster) {
+    if (!c.poster.startsWith("data:")) {
+      if (!c.id) throw new BadRequestException("이미지 파일을 선택하세요.");
+      retainedPoster = c.poster;
+    } else {
+      // Check ownership first, but do not hold DB locks while waiting on S3.
+      if (
+        c.id &&
+        !(await db.performance.findFirst({
+          where: { id: c.id, organizerId: ownerId, deleted: false },
+          select: { id: true },
+        }))
+      )
+        throw new NotFoundException("담당 공연을 찾을 수 없습니다.");
+      c.poster = await uploadPoster(c.poster);
+    }
+  }
   const result = await db.$transaction(
     async (tx) => {
       // Serialize edits by organizer, then take the same show locks as checkout.
@@ -159,6 +174,10 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
         where: { id, organizerId: ownerId, deleted: false },
       });
       if (!item) throw new NotFoundException("담당 공연을 찾을 수 없습니다.");
+      if (retainedPoster && retainedPoster !== item.poster)
+        throw new BadRequestException(
+          "포스터가 변경되었습니다. 새로고침 후 다시 시도하세요.",
+        );
       await tx.$queryRaw`SELECT id FROM "Showtime" WHERE "performanceId"=${id} ORDER BY id FOR UPDATE`;
       const shows = await tx.showtime.findMany({
         where: { performanceId: id },

@@ -28,7 +28,9 @@ services:
   api:
     <<: *service
     image: ghcr.io/wildprogrammer1000/seatflow-api:${RELEASE:?required}
+    env_file: [./posters.env]
     environment:
+      POSTER_ENV: production
       DATABASE_URL: postgresql://seatflow:${POSTGRES_PASSWORD}@db:5432/seatflow?connection_limit=4
       REDIS_URL: redis://redis:6379
       PORT: "4200"

@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { execFileSync, fork, spawnSync } from "node:child_process";
+import { execFileSync, fork, spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { once } from "node:events";
 import { PrismaClient } from "@prisma/client";
 import { seedSeats, seedCatalog } from "./src/seed.ts";
@@ -25,6 +26,28 @@ try {
 if (process.argv.includes("--reset-only")) process.exit(0);
 
 const browser = process.argv.includes("--browser");
+// Exercise the real S3 request without touching the shared bucket or using AWS keys.
+const storage = createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const bytes = Buffer.concat(chunks);
+  const valid =
+    req.method === "PUT" &&
+    /^\/seungjuh\/seatflow-local\/posters\/[a-f0-9]{64}\.png$/.test(
+      req.url.split("?")[0],
+    ) &&
+    req.headers["content-type"] === "image/png" &&
+    bytes.subarray(1, 4).toString() === "PNG";
+  res.writeHead(valid ? 200 : 403).end();
+});
+storage.listen(0, "127.0.0.1");
+await once(storage, "listening");
+Object.assign(process.env, {
+  POSTER_ENV: "local",
+  POSTER_S3_ACCESS_KEY_ID: "test",
+  POSTER_S3_SECRET_ACCESS_KEY: "test",
+  AWS_ENDPOINT_URL_S3: "http://127.0.0.1:" + storage.address().port,
+});
 const api = fork("src/main.ts", [], {
   env: {
     ...process.env,
@@ -47,7 +70,7 @@ try {
       setTimeout(() => reject(Error("테스트 API 시간 초과")), 20000).unref(),
     ),
   ]);
-  const result = spawnSync(
+  const result = spawn(
     browser ? process.execPath : "pnpm",
     browser
       ? [
@@ -64,7 +87,9 @@ try {
       env: { ...process.env, TEST_API: endpoint },
     },
   );
-  process.exitCode = result.status ?? 1;
+  const [code] = await once(result, "exit");
+  process.exitCode = code ?? 1;
 } finally {
   api.kill();
+  storage.close();
 }

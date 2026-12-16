@@ -13,22 +13,24 @@
     "db:seed": "node --import tsx seed.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1190.0",
     "@nestjs/common": "11",
     "@nestjs/core": "11",
     "@nestjs/platform-express": "11",
+    "@nestjs/platform-socket.io": "11",
+    "@nestjs/websockets": "11",
+    "@prisma/client": "6",
+    "dotenv": "latest",
+    "ioredis": "latest",
     "reflect-metadata": "latest",
     "rxjs": "latest",
-    "@prisma/client": "6",
-    "ioredis": "latest",
-    "zod": "latest",
-    "@nestjs/websockets": "11",
-    "@nestjs/platform-socket.io": "11",
+    "sharp": "^0.35.6",
     "socket.io": "latest",
-    "dotenv": "latest"
+    "zod": "latest"
   },
   "devDependencies": {
+    "@types/ws": "latest",
     "prisma": "6",
-    "tsx": "latest",
-    "@types/ws": "latest"
+    "tsx": "latest"
   }
 }
