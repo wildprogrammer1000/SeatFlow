@@ -1,5 +1,9 @@
 name: SeatFlow CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -39,7 +43,7 @@ jobs:
         run: pnpm infra:down
 
   publish:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/infra/lightsail-deploy')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,7 +68,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check latest main revision
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Deploy verified revision over restricted SSH
+        if: steps.head.outputs.sha == github.sha
         env:
           KEY: ${{ secrets.SEATFLOW_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.SEATFLOW_KNOWN_HOSTS }}

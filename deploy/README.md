@@ -1,0 +1,35 @@
+# SeatFlow 공개 체험 환경
+
+- 서비스: https://seatflow.seungjuh.com · 상태: https://seatflow.seungjuh.com/api/health
+- Route 53의 A 레코드가 서울 Lightsail 인스턴스를 가리킨다. 고정 IP가 아니므로 **중지 후 재시작**으로 주소가 바뀌면 A 레코드와 SSH 접속 설정을 확인한다. 기존 도메인들도 같은 인스턴스를 사용한다.
+- 호스트 Nginx가 TLS를 종료하고 127.0.0.1:13200으로 전달한다. Next.js가 같은 출처의 /api 요청과 SSR 조회를 내부 api:4200으로 보낸다. DB와 Redis는 호스트 포트를 열지 않는다.
+- PostgreSQL 볼륨은 seatflow_data다. 실제 결제나 개인 정보 수집용이 아닌 데모 서비스다. guest 계정은 공유되므로 예매 내역도 공유된다.
+
+## 릴리스
+
+PR은 CI 검증만 수행한다. main 푸시(병합 포함) 시 GitHub Actions가 Linux 이미지를 GHCR에 커밋 SHA로 게시한다. 검증과 게시가 모두 성공하면 전용 SSH 키로 해당 SHA만 서버에 보낸다. 서버는 공개 이미지를 내려받아 마이그레이션, 최초 데모 데이터 생성, 앱 교체, HTTP 점검을 순서대로 수행한다. 단일 인스턴스라 교체 중 잠시 응답이 끊길 수 있다.
+
+서버의 ~/seatflow에 [compose.yaml](compose.yaml), 실행 가능한 [release.sh](release.sh), 권한 600인 .env(POSTGRES_PASSWORD는 무작위 32바이트 hex)가 있다. 전용 공개키는 authorized_keys에서 restrict와 강제 명령으로 release.sh에만 연결한다. GitHub Secrets에는 SEATFLOW_SSH_KEY와 신뢰된 서버에서 확인한 SEATFLOW_KNOWN_HOSTS만 등록한다. 앱 코드는 자동 반영되지만 서버 제어 파일과 [Nginx 설정](seatflow.nginx)은 변경 시 별도로 검토하고 서버에 동기화한다.
+
+인증서는 Certbot webroot 방식(/var/www/seatflow)으로 발급했다. certbot.timer와 해당 도메인 전용 deploy hook이 갱신 후 Nginx를 다시 읽는다.
+
+## 점검 및 복구
+
+서버에서 실행:
+
+~~~sh
+cd ~/seatflow
+export RELEASE=$(cat current)
+docker compose ps
+docker compose logs --tail 50 api web
+curl -fsS https://seatflow.seungjuh.com/api/health
+sudo certbot renew --cert-name seatflow.seungjuh.com --dry-run
+~~~
+
+앱 시작이나 로컬 상태 점검에 실패하면 직전 앱 이미지로 복귀한다. DB 변경은 자동으로 되돌리지 않으므로 이전 앱과 호환되는 마이그레이션을 사용한다. 수동 복귀는 previous가 있을 때만 실행한다.
+
+~~~sh
+SSH_ORIGINAL_COMMAND=$(cat previous) ./release.sh
+~~~
+
+앱 이미지는 서버에 현재와 직전 버전만 유지한다. DB는 같은 서버의 단일 볼륨이므로 운영 데이터 도입 전 외부 백업 및 복구 검증이 필요하다.
