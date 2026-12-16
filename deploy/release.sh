@@ -6,10 +6,6 @@ exec 9>deploy.lock
 flock -w 300 9
 [[ ${SSH_ORIGINAL_COMMAND:-} =~ ^[0-9a-f]{40}$ ]] || exit 2
 export RELEASE="$SSH_ORIGINAL_COMMAND"
-export DOCKER_CONFIG
-DOCKER_CONFIG=$(mktemp -d)
-trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-docker login ghcr.io -u wildprogrammer1000 --password-stdin
 docker compose pull api web
 docker compose up -d --wait db redis
 docker compose run --rm --no-deps api ./node_modules/.bin/prisma migrate deploy
