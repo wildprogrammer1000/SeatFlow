@@ -1,0 +1,83 @@
+.sfToastStack {
+  position: fixed;
+  z-index: 100;
+  top: 22px;
+  right: 22px;
+  width: min(410px, calc(100vw - 32px));
+  display: grid;
+  gap: 10px;
+  pointer-events: none;
+}
+.sfToast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 12px 13px 18px;
+  border-radius: 14px;
+  border: 1px solid #dde8e4;
+  box-shadow: 0 6px 28px #14373220;
+  background: white;
+  color: #193934;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+  pointer-events: auto;
+  animation: toastIn 0.19s ease-out;
+}
+.sfToast > svg {
+  flex: none;
+  color: #007561;
+}
+.sfToast.info > svg {
+  color: #2563b0;
+}
+.sfToast.warning > svg {
+  color: #ad6100;
+}
+.sfToast.error > svg {
+  color: #bb3825;
+}
+.sfToast span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.sfToast button {
+  white-space: nowrap;
+  color: #006c56;
+  min-height: 34px;
+  padding: 4px;
+  border-radius: 6px;
+}
+.sfToast button:last-child {
+  display: grid;
+  place-items: center;
+  color: #586c69;
+  width: 34px;
+}
+.sfToast button:hover {
+  background: #eff6f4;
+}
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--offset, -10px));
+  }
+}
+@media (max-width: 640px) {
+  .sfToastStack {
+    top: auto;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    right: 50%;
+    transform: translateX(50%);
+    --offset: 10px;
+  }
+  .sfToast {
+    gap: 7px;
+    padding: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfToast {
+    animation: none;
+  }
+}

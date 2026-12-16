@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../accountApi";
 import type { Point } from "../PlanMap";
+import { ToastProvider, useToast } from "../Toast";
 import Editor from "./Editor";
 import "./studio.css";
 
@@ -58,7 +59,14 @@ type EventInfo = {
 };
 type Workspace = { events: EventInfo[]; layouts: Layout[] };
 export type Run = (
-  body: object,
+  body: {
+    action: "save" | "delete" | "visibility" | "schedule" | "pause" | "layout";
+    id?: string;
+    visible?: boolean;
+    paused?: boolean;
+    publish?: boolean;
+    [field: string]: unknown;
+  },
   done?: (result: { id: string; venueId?: string }) => void,
 ) => void;
 const won = (n: number) => n.toLocaleString("ko-KR") + "원";
@@ -339,20 +347,71 @@ function Panel() {
     refetchOnWindowFocus: false,
   });
   const [tab, setTab] = useState("공연 관리"),
-    [id, setId] = useState<string>(),
-    [notice, setNotice] = useState("");
+    [id, setId] = useState<string>();
+  const toast = useToast();
   const save = useMutation({
     mutationFn: (body: object) =>
       api<{ id: string; venueId?: string }>("admin/studio", body),
+    onError: (error) => {
+      toast(error.message, "error");
+    },
   });
   const run: Run = (body, done) => {
-    setNotice("");
     save.mutate(body, {
       onSuccess: async (result) => {
-        await data.refetch();
+        const refreshed = await data.refetch();
+        if (refreshed.isError) {
+          toast(
+            "저장했지만 최신 정보를 불러오지 못했습니다. 새로고침해 주세요.",
+            "warning",
+          );
+          return;
+        }
         if (done) done(result);
         else setId(result.id);
-        setNotice("저장했습니다.");
+        switch (body.action) {
+          case "save":
+            toast(
+              body.id
+                ? "공연 정보가 수정되었습니다."
+                : "공연이 등록되었습니다.",
+            );
+            break;
+          case "delete":
+            toast("공연이 삭제되었습니다.");
+            break;
+          case "visibility":
+            toast(
+              body.visible
+                ? "공연이 공개되었습니다."
+                : "공연이 비공개로 전환되었습니다.",
+              body.visible ? "success" : "info",
+            );
+            break;
+          case "schedule":
+            toast("새로운 회차가 추가되었습니다.");
+            break;
+          case "pause":
+            toast(
+              body.paused
+                ? "해당 회차의 판매가 중지되었습니다."
+                : "해당 회차의 판매가 재개되었습니다.",
+              body.paused ? "warning" : "success",
+            );
+            break;
+          case "layout": {
+            const version = refreshed.data?.layouts.find(
+              (l) => l.id === result.id,
+            )?.version;
+            toast(
+              body.publish
+                ? "좌석도" +
+                    (version ? " v" + version : "") +
+                    " 게시가 완료되었습니다."
+                : "좌석도 초안이 저장되었습니다.",
+            );
+          }
+        }
       },
     });
   };
@@ -394,11 +453,12 @@ function Panel() {
             {tabs.map(([title, Icon]) => (
               <button
                 key={title}
+                disabled={save.isPending || data.isFetching}
                 aria-pressed={tab === title}
                 onClick={() => {
                   setTab(title);
                   save.reset();
-                  setNotice("");
+
                   void data.refetch();
                 }}
               >
@@ -412,9 +472,10 @@ function Panel() {
             {tab === "공연 관리" && (
               <button
                 className="solid"
+                disabled={save.isPending || data.isFetching}
                 onClick={() => {
                   setId("");
-                  setNotice("");
+
                   save.reset();
                 }}
               >
@@ -422,11 +483,7 @@ function Panel() {
               </button>
             )}
           </div>
-          {(save.error || notice || save.isPending) && (
-            <div className="feedback" role={save.error ? "alert" : "status"}>
-              {save.error?.message ?? (save.isPending ? "저장 중…" : notice)}
-            </div>
-          )}
+          {save.isPending && <p role="status">저장 중…</p>}
           <fieldset disabled={save.isPending || data.isFetching}>
             {tab === "공연 관리" ? (
               <div className="manage">
@@ -438,7 +495,6 @@ function Panel() {
                       onClick={() => {
                         setId(e.id);
                         save.reset();
-                        setNotice("");
                       }}
                     >
                       <strong>{e.title}</strong>
@@ -487,7 +543,16 @@ function Panel() {
                     </div>
                   ))}
                 </div>
-                <button onClick={() => void data.refetch()}>새로고침</button>
+                <button
+                  onClick={async () => {
+                    const result = await data.refetch();
+                    if (result.isError)
+                      toast("판매 현황을 불러오지 못했습니다.", "error");
+                    else toast("최신 판매 현황을 불러왔습니다.");
+                  }}
+                >
+                  {data.isFetching ? "조회 중…" : "새로고침"}
+                </button>
                 {events.map((e) =>
                   e.shows.map((s) => (
                     <details className="sheet" key={s.id}>
@@ -532,7 +597,9 @@ export default function Studio() {
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
-      <Panel />
+      <ToastProvider>
+        <Panel />
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

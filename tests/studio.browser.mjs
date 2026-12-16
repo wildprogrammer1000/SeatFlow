@@ -102,13 +102,24 @@ const click = async (name) => {
   await button(name).click();
   await pause();
 };
+const messages = {
+  "초안 저장": "좌석도 초안이 저장되었습니다.",
+  "좌석도 게시": "좌석도 v1 게시가 완료되었습니다.",
+  "공연 등록": "공연이 등록되었습니다.",
+  "변경 저장": "공연 정보가 수정되었습니다.",
+  "회차 추가": "새로운 회차가 추가되었습니다.",
+  "공연 공개": "공연이 공개되었습니다.",
+  "비공개 전환": "공연이 비공개로 전환되었습니다.",
+};
+const stack = page.getByRole("complementary", { name: "작업 알림" });
 const save = async (name) => {
   const pending = page.waitForResponse(
     (r) => r.url().endsWith("/admin/studio") && r.request().method() === "POST",
   );
   await button(name).click();
   assert((await pending).ok());
-  await page.getByText("저장했습니다.", { exact: true }).waitFor();
+  await stack.getByText(messages[name], { exact: true }).waitFor();
+  assert((await stack.locator(".sfToast").count()) <= 3);
   await pause();
 };
 const fits = async () =>
@@ -127,6 +138,20 @@ try {
   await click("＋ 40석 생성");
   await page.locator(".mapSurface canvas").first().waitFor();
   await click("전체 선택");
+  if (!film) {
+    await click("←");
+    await stack
+      .getByRole("alert")
+      .getByText("좌석이 편집 범위를 벗어납니다.")
+      .waitFor();
+    await click("등급·가격 적용");
+    await click("선택 삭제");
+    await stack.getByText("40개 좌석이 삭제되었습니다.").waitFor();
+    assert.equal(await stack.locator(".sfToast").count(), 3);
+    await stack.getByRole("button", { name: "실행 취소" }).click();
+    await page.getByText("40 / 10,000석").waitFor();
+    await stack.getByRole("button", { name: "알림 닫기" }).first().click();
+  }
   await click("90° 회전");
   await click("실행 취소");
   await click("좌석 목록");
@@ -165,19 +190,35 @@ try {
     await page.getByAltText("포스터 미리보기").waitFor();
   }
   await save("공연 등록");
+  if (!film) await save("변경 저장");
   const date = (days) =>
     new Date(Date.now() + days * 86400000 + 32400000)
       .toISOString()
       .slice(0, 16);
+  const lastStart = date(5);
   for (const day of [4, 5]) {
     await page.getByLabel("게시 좌석도").selectOption(version.id);
-    await fill("공연 일시", date(day));
+    await fill("공연 일시", day === 5 ? lastStart : date(day));
     await fill("예매 시작", date(-1));
     await fill("예매 마감", date(day - 1));
     if (day === 5) await fill("R석 (원)", "72000");
     await save("회차 추가");
   }
+  if (!film) {
+    await fill("공연 일시", lastStart);
+    await fill("예매 시작", date(-1));
+    await fill("예매 마감", date(4));
+    await click("회차 추가");
+    await stack
+      .getByRole("alert")
+      .getByText("동일한 일시의 회차가 이미 존재합니다.")
+      .waitFor();
+  }
   await save("공연 공개");
+  if (!film) {
+    await save("비공개 전환");
+    await save("공연 공개");
+  }
   const event = (await studio()).events.find((e) => e.title === "한강의 밤");
   assert.equal(event.shows.length, 2);
   const showId = event.shows[0].id;
@@ -243,6 +284,15 @@ try {
   await page.setViewportSize(size);
   await page.goto(web + "/admin");
   await click("판매 현황");
+  if (!film) {
+    await click("새로고침");
+    await stack.getByText("최신 판매 현황을 불러왔습니다.").waitFor();
+    await page.mouse.move(1, 1);
+    await stack
+      .locator(".sfToast")
+      .first()
+      .waitFor({ state: "detached", timeout: 5500 });
+  }
   await page
     .locator("summary")
     .filter({ hasText: "한강의 밤" })
@@ -252,6 +302,14 @@ try {
   await pause(2300);
   await page.setViewportSize({ width: 375, height: 830 });
   await fits();
+  if (!film) {
+    await click("새로고침");
+    const toast = stack.getByText("최신 판매 현황을 불러왔습니다.");
+    await toast.waitFor();
+    const box = await stack.boundingBox();
+    assert(box.y > 600 && box.x >= 0 && box.x + box.width <= 375);
+    await stack.getByRole("button", { name: "알림 닫기" }).click();
+  }
   await click("공연 관리");
   await fits();
   await click("좌석 편집기");

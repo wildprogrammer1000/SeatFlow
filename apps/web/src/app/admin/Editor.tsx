@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useToast } from "../Toast";
+import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import type { Point } from "../PlanMap";
 import type { Layout, Run } from "./Studio";
@@ -38,11 +39,19 @@ export default function Editor({
     [price, setPrice] = useState(60000),
     [aisle, setAisle] = useState(0),
     [label, setLabel] = useState("");
+  const toast = useToast();
+  const dismissUndo = useRef<(() => void) | null>(null);
+  function clearUndoToast() {
+    dismissUndo.current?.();
+    dismissUndo.current = null;
+  }
+  useEffect(() => () => dismissUndo.current?.(), []);
   const [preview, setPreview] = useState(false);
   const current = layouts.find((l) => l.id === id);
   const errors = issues(plan);
   const selected = new Set(chosen);
   function load(key: string) {
+    clearUndoToast();
     const l = layouts.find((l) => l.id === key);
     setId(key);
     setPlan(l?.plan ?? []);
@@ -53,11 +62,13 @@ export default function Editor({
   }
   function commit(next: Point[]) {
     if (next.some((p) => p.x < 0 || p.y < 0 || p.x > 9999 || p.y > 9999)) {
-      alert("좌석이 편집 범위를 벗어납니다.");
+      toast("좌석이 편집 범위를 벗어납니다.", "warning");
       return;
     }
+    clearUndoToast();
     setUndo([...undo.slice(-19), plan]);
     setPlan(next);
+    return true;
   }
   function generate() {
     const y = 1 + Math.max(-1, ...plan.map((p) => p.y + 1));
@@ -74,7 +85,8 @@ export default function Editor({
         blocked: false,
       };
     });
-    commit([...plan, ...points]);
+    if (!commit([...plan, ...points])) return;
+    toast(points.length + "개 좌석이 생성되었습니다.");
     setChosen([]);
   }
   const group = chosen.map((i) => plan[i]!);
@@ -86,6 +98,7 @@ export default function Editor({
     commit(plan.map((p, i) => (selected.has(i) ? { ...p, ...fn(p, n++) } : p)));
   }
   function save(publish: boolean) {
+    clearUndoToast();
     run(
       {
         action: "layout",
@@ -229,7 +242,10 @@ export default function Editor({
           </button>
           <button
             disabled={!grade}
-            onClick={() => transform(() => ({ grade, price }))}
+            onClick={() => {
+              transform(() => ({ grade, price }));
+              toast(chosen.length + "개 좌석에 등급과 가격을 적용했습니다.");
+            }}
           >
             등급·가격 적용
           </button>
@@ -239,6 +255,19 @@ export default function Editor({
           <button
             onClick={() => {
               commit(plan.filter((_, i) => !selected.has(i)));
+              dismissUndo.current = toast(
+                chosen.length + "개 좌석이 삭제되었습니다.",
+                "info",
+                {
+                  label: "실행 취소",
+                  run: () => {
+                    setPlan(plan);
+                    setUndo(undo);
+                    setChosen(chosen);
+                    dismissUndo.current = null;
+                  },
+                },
+              );
               setChosen([]);
             }}
           >
@@ -272,6 +301,7 @@ export default function Editor({
           <button
             disabled={!undo.length}
             onClick={() => {
+              clearUndoToast();
               setPlan(undo.at(-1)!);
               setUndo(undo.slice(0, -1));
               setChosen([]);

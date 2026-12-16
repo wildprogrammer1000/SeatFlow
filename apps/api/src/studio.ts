@@ -166,14 +166,17 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
         const startsAt = new Date(c.startsAt),
           opensAt = new Date(c.opensAt),
           closesAt = new Date(c.closesAt);
+        if (shows.some((s) => +s.startsAt === +startsAt))
+          throw new BadRequestException(
+            "동일한 일시의 회차가 이미 존재합니다.",
+          );
         if (
           opensAt >= closesAt ||
           closesAt > startsAt ||
-          closesAt <= new Date() ||
-          shows.some((s) => +s.startsAt === +startsAt)
+          closesAt <= new Date()
         )
           throw new BadRequestException(
-            "중복 회차 또는 예매 시작·마감·공연 일시를 확인하세요.",
+            "예매 시작·마감·공연 일시를 확인하세요.",
           );
         const version = await tx.layoutVersion.findFirst({
           where: {
@@ -248,7 +251,9 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
         });
         if (busy || sold)
           throw new ConflictException(
-            "예매 중이거나 기록이 있는 공연입니다. 삭제·비공개·시간 변경 대신 판매를 중지하세요.",
+            c.action === "delete"
+              ? "예매 중이거나 판매 기록이 있는 공연은 삭제할 수 없습니다. 대신 판매를 중지하세요."
+              : "예매 중이거나 판매 기록이 있는 공연은 비공개 전환과 공연 시간 변경이 제한됩니다.",
           );
       }
       const { action, id: ignored, ...fields } = c;

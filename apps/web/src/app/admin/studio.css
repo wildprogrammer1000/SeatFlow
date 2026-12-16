@@ -146,15 +146,6 @@
   padding: 14px 0;
   font-size: 14px;
 }
-.studio .feedback {
-  position: sticky;
-  top: 6px;
-  z-index: 5;
-  background: #dcf6eb;
-  color: #075844;
-  border-radius: 10px;
-  padding: 10px 16px;
-}
 .studio :is(.danger, [role="alert"]) {
   color: #ac3920;
   background: #fff0eb;
