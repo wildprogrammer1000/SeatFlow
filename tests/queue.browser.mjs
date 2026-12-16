@@ -22,7 +22,7 @@ async function login(username) {
   });
   return r.headers.get("set-cookie").split(";")[0];
 }
-const [a, b, host] = await Promise.all(["guest", "guest2", "host"].map(login));
+const [a, b, host] = await Promise.all(["guest", "guest", "host"].map(login));
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
 async function pageFor(cookie, width) {
   const ctx = await browser.newContext({

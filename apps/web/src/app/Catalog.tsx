@@ -319,7 +319,10 @@ function Account({
           </fieldset>
         </form>
         {!signup && (
-          <p className="hint">체험용 관객 계정이 입력되어 있습니다.</p>
+          <p className="hint">
+            체험용 관객 계정이 입력되어 있습니다. 예매 내역은 로그아웃 또는
+            8시간 후 사라집니다.
+          </p>
         )}
         <button
           className="switch"

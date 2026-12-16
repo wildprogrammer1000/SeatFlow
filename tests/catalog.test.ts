@@ -180,10 +180,13 @@ test("프로필 변경은 본인에게만 적용하고 비밀번호 변경 시 �
 test("공유 계정 이름은 세션에만 적용하며 비밀번호는 바꿀 수 없다", async () => {
   const one = await session("guest"),
     two = await session("guest");
+  const { id, username } = await (await get("/auth/me", one)).json();
+  expect(username).toBe("guest");
+  expect(id).not.toBe((await (await get("/auth/me", two)).json()).id);
   const update = await fetch(api + "/auth/profile", {
     method: "POST",
     headers: { cookie: one, "Content-Type": "application/json" },
-    body: JSON.stringify({ id: "guest", name: "개인별칭" }),
+    body: JSON.stringify({ id, name: "개인별칭" }),
   });
   expect(update.status).toBe(200);
   expect((await (await get("/auth/me", one)).json()).name).toBe("개인별칭");

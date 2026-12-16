@@ -2,7 +2,7 @@
 
 [공개 체험](https://seatflow.seungjuh.com) · [포트폴리오 색인](portfolio/README.md) · [Phase 8 대기열·부하 시험·복구](portfolio/09-phase8.md) · [모바일 대기열 영상](portfolio/phase8-queue.mp4)
 
-기획자 센터의 회차별 대기열 정원은 기본 0명(비활성)입니다. 1명으로 설정한 후 별도 브라우저 프로필에서 guest, guest2로 같은 회차를 열면 순번 유지와 자동 입장을 확인할 수 있습니다. 같은 계정은 한 순번을 공유합니다.
+기획자 센터의 회차별 대기열 정원은 기본 0명(비활성)입니다. 1명으로 설정한 후 별도 브라우저 프로필에서 guest, guest2로 같은 회차를 열면 순번 유지와 자동 입장을 확인할 수 있습니다. 같은 세션은 한 순번을 공유하지만 체험 관객은 로그인마다 순번과 예매 내역이 분리됩니다.
 
 [Phase 7 테스트 결제·환불·입장 관리](portfolio/08-phase7.md) · [모바일 QR 시연](portfolio/phase7-entry.mp4) · [입장 관리](http://127.0.0.1:3200/?step=gate)
 

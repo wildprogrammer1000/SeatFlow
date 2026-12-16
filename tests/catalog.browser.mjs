@@ -84,7 +84,7 @@ try {
     await page.keyboard.press("Escape");
     await page.locator(".accountMenu").waitFor({ state: "hidden" });
     await account.click();
-    await page.getByText("로그아웃").click();
+    await page.getByRole("button", { name: "로그아웃", exact: true }).click();
     await page.getByRole("button", { name: "로그인", exact: true }).waitFor();
     assert.equal((await page.request.get(base + "/api/auth/me")).status(), 401);
     await page.getByRole("button", { name: "회원가입", exact: true }).click();
@@ -144,14 +144,16 @@ try {
       await page.getByText("해당하는 예매 내역이 없습니다.").waitFor();
       await fits();
       await account.click();
-      await page.getByText("로그아웃").click();
+      await page.getByRole("button", { name: "로그아웃", exact: true }).click();
       await page.getByRole("button", { name: "로그인", exact: true }).click();
       await username.fill(unique.toUpperCase());
       await page.locator('[name="password"]').fill("changed_password");
       await submit.click();
       await page.getByRole("button", { name: "수정테스트님" }).click();
-      await page.getByText("로그아웃").waitFor();
-      await page.getByText("로그아웃").click();
+      await page
+        .getByRole("button", { name: "로그아웃", exact: true })
+        .waitFor();
+      await page.getByRole("button", { name: "로그아웃", exact: true }).click();
       await page.getByRole("button", { name: "로그인", exact: true }).waitFor();
     }
     assert.deepEqual(errors, []);
