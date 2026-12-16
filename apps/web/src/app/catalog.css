@@ -987,22 +987,6 @@
     display: none;
   }
 }
-.catalog nav .myTickets {
-  display: inline-block;
-  color: var(--teal);
-  white-space: nowrap;
-}
-.catalog nav > span {
-  max-width: 135px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .catalog .ticketRow {
   overflow-wrap: anywhere;
-}
-@media (max-width: 640px) {
-  .catalog nav:has(.myTickets) > span {
-    display: none;
-  }
 }

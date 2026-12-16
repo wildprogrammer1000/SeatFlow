@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 const api = process.env.TEST_API;
 if (!api) throw Error("pnpm test:holds로 실행하세요.");
-const web = "http://127.0.0.1:3200";
+const web = process.env.CATALOG_TEST_BASE || "http://127.0.0.1:3200";
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
 const record = process.env.HOLD_VIDEO;
 const show = "midnight-2";
@@ -171,6 +171,22 @@ try {
     assert.equal(order, width === 1180 ? 1 : 2);
     await page.locator(".ticketRow").first().click();
     await page.getByText("예매가 완료되었습니다").waitFor();
+    await page.locator(".nameButton").click();
+    await page.getByRole("link", { name: "예약 내역" }).click();
+    await page.getByRole("heading", { name: "예매 내역" }).waitFor();
+    await page
+      .getByLabel("결제·공연 상태")
+      .selectOption({ label: "승인 거절" });
+    await page.getByText("해당하는 예매 내역이 없습니다.").waitFor();
+    await page
+      .getByLabel("결제·공연 상태")
+      .selectOption({ label: "예매 완료" });
+    await page
+      .locator(".ticketRow")
+      .filter({ hasText: row + "1" })
+      .click();
+    await page.getByText("예매가 완료되었습니다").waitFor();
+    assert.deepEqual(await patterns(), originalCodes);
     assert.deepEqual(errors, []);
     await context.close();
     if (film) console.log(await page.video().path());
