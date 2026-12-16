@@ -42,6 +42,7 @@ enum OrderStatus {
 }
 
 model User {
+  venues       Venue[]
   id           String        @id
   username     String        @unique
   name         String
@@ -64,12 +65,17 @@ model Session {
 }
 
 model Venue {
+  ownerId String?
+  owner   User?           @relation(fields: [ownerId], references: [id])
   id      String          @id
   name    String
   layouts LayoutVersion[]
+
+  @@index([ownerId])
 }
 
 model LayoutVersion {
+  plan        Json?
   id          String     @id
   venueId     String
   venue       Venue      @relation(fields: [venueId], references: [id])
@@ -98,6 +104,9 @@ model Seat {
 }
 
 model Performance {
+  poster      String?
+  visible     Boolean    @default(true)
+  deleted     Boolean    @default(false)
   id          String     @id
   title       String
   genre       String
@@ -111,6 +120,8 @@ model Performance {
 }
 
 model Showtime {
+  closesAt      DateTime?
+  paused        Boolean       @default(false)
   id            String        @id
   performanceId String
   performance   Performance   @relation(fields: [performanceId], references: [id])

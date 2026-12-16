@@ -39,6 +39,7 @@ jobs:
           node tests/journey.browser.mjs
           SIGNUP_E2E=1 node tests/catalog.browser.mjs
           pnpm test:holds
+          pnpm test:studio
       - if: always()
         run: pnpm infra:down
 

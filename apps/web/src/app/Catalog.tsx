@@ -21,7 +21,11 @@ import {
   Check,
 } from "lucide-react";
 import "./catalog.css";
-import SeatPicker from "./SeatPicker";
+import dynamic from "next/dynamic";
+const SeatPicker = dynamic(() => import("./SeatPicker"), {
+  ssr: false,
+  loading: () => <p role="status">좌석을 불러오는 중…</p>,
+});
 
 import { api, type User } from "./accountApi";
 import { AccountMenu, Profile } from "./Profile";
@@ -42,6 +46,7 @@ type Show = {
   status: keyof typeof labels;
 };
 export type EventInfo = {
+  poster?: string | null;
   id: string;
   title: string;
   genre: string;
@@ -63,6 +68,16 @@ const when = (iso: string) =>
   });
 const won = (price: number) => price.toLocaleString("ko-KR") + "원";
 function Poster({ event }: { event: EventInfo }) {
+  if (event.poster)
+    return (
+      <div className="print">
+        <img
+          src={event.poster}
+          alt=""
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      </div>
+    );
   const text: Record<string, string> = {
     midnight: "Midnight\nJazz Club",
     forest: "Sound of\nthe Forest",
@@ -435,36 +450,29 @@ function Tickets({ userId, history }: { userId: string; history: boolean }) {
           step: "seats",
           booking: t.booking,
         });
-        const info = (
-          <div>
-            <strong>{t.performance.title}</strong>{" "}
-            <span className={"orderState " + t.status}>{status(t)}</span>
-            <p>
-              {date(t.startsAt).slice(0, 4)}년 {when(t.startsAt)} ·{" "}
-              {t.labels.join(", ")} ({t.count}매) ·{" "}
-              {t.status !== "PAID" && "요청 금액 "}
-              {won(t.amount)}
-            </p>
-            {history && (
-              <p>
-                {t.createdAt && "주문일 " + date(t.createdAt) + " · "}
-                {t.paymentMethod === "CARD" ? "신용카드" : "간편결제"}
-              </p>
-            )}
-            <p>
-              {t.status === "PAID" ? "예매" : "주문"} 번호 {t.id}
-            </p>
-          </div>
-        );
-        return t.status === "PAID" ? (
+        return (
           <Link className="showrow ticketRow" key={t.id} href={"/?" + params}>
-            {info}
+            <div>
+              <strong>{t.performance.title}</strong>{" "}
+              <span className={"orderState " + t.status}>{status(t)}</span>
+              <p>
+                {date(t.startsAt).slice(0, 4)}년 {when(t.startsAt)} ·{" "}
+                {t.labels.join(", ")} ({t.count}매) ·{" "}
+                {t.status !== "PAID" && "요청 금액 "}
+                {won(t.amount)}
+              </p>
+              {history && (
+                <p>
+                  {t.createdAt && "주문일 " + date(t.createdAt) + " · "}
+                  {t.paymentMethod === "CARD" ? "신용카드" : "간편결제"}
+                </p>
+              )}
+              <p>
+                {t.status === "PAID" ? "예매" : "주문"} 번호 {t.id}
+              </p>
+            </div>
             <ArrowUpRight />
           </Link>
-        ) : (
-          <div className="showrow ticketRow" key={t.id}>
-            {info}
-          </div>
         );
       })}
     </>
@@ -548,6 +556,11 @@ function Catalog({ events, event }: Initial) {
             SeatFlow
           </Link>
           <nav>
+            {me.data?.role === "ORGANIZER" && (
+              <Link className="studioLink" href="/admin">
+                공연 관리
+              </Link>
+            )}
             {!me.data && <Link href="/journey">시나리오 체험</Link>}
             <Account
               user={me.data}
@@ -702,6 +715,7 @@ function Catalog({ events, event }: Initial) {
               <SeatPicker
                 key={me.data.id + ":" + active.id}
                 userId={me.data.id}
+                endsAt={Date.parse(active.startsAt) + item.minutes * 60000}
                 showId={active.id}
                 remaining={active.remaining}
                 booking={params.get("booking")}
@@ -724,7 +738,7 @@ function Catalog({ events, event }: Initial) {
                   <h1>{item.title}</h1>
                   <div className="meta">
                     <MapPin />
-                    {item.shows[0]?.venue}
+                    {active?.venue ?? item.shows[0]?.venue}
                     <Clock3 />
                     {item.minutes}분
                   </div>

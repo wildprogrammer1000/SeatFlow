@@ -7,6 +7,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { Timer, CheckCircle2, CreditCard, Smartphone } from "lucide-react";
 
+import PlanMap, { type Point } from "./PlanMap";
 type Seat = {
   id: string;
   label: string;
@@ -20,10 +21,15 @@ type Snapshot = {
   hold: Hold | null;
   receipt: {
     id: string;
+    holdId: string;
+    status: "PAID" | "PENDING" | "FAILED";
+    checkBy: string | null;
+    resolvedAt: string | null;
     paymentMethod: string;
     amount: number;
-    items: { showSeatId: string; ticketId: string; price: number }[];
+    items: { showSeatId: string; ticketId: string | null; price: number }[];
   } | null;
+  plan: Point[] | null;
   seats: Seat[];
   remaining: number;
   total: number;
@@ -40,12 +46,14 @@ const states = {
 } as const;
 
 export default function SeatPicker({
+  endsAt,
   showId,
   booking,
   seatUrl,
   remaining,
   userId,
 }: {
+  endsAt: number;
   showId: string;
   booking: string | null;
   seatUrl: string;
@@ -59,6 +67,7 @@ export default function SeatPicker({
   const [picked, setPicked] = useState<string[]>([]);
   const [message, notify] = useState("");
   const [conflicts, setConflicts] = useState<string[]>([]);
+  const [scenario, setScenario] = useState("APPROVE");
   const [method, setMethod] = useState<"CARD" | "EASY">("CARD");
   const [now, setNow] = useState(0);
   const [away, setAway] = useState(false);
@@ -85,7 +94,10 @@ export default function SeatPicker({
       const anchor = (performance.now() + before) / 2;
       return { ...data, anchor };
     },
-    refetchInterval: (query) => (query.state.data?.receipt ? false : 3000),
+    refetchInterval: (query) => {
+      const order = query.state.data?.receipt;
+      return !order ? 3000 : order.status === "PENDING" ? 1000 : false;
+    },
     refetchOnWindowFocus: "always",
     gcTime: 0,
   });
@@ -97,6 +109,14 @@ export default function SeatPicker({
   const receipt = data?.receipt;
   const hold = receipt ? null : data?.hold;
   const seats = data?.seats ?? [];
+  const ranges = new Map<string, [number, number]>();
+  for (const seat of seats) {
+    const [min, max] = ranges.get(seat.grade) ?? [seat.price, seat.price];
+    ranges.set(seat.grade, [
+      Math.min(min, seat.price),
+      Math.max(max, seat.price),
+    ]);
+  }
   const deadline =
     hold && data
       ? data.anchor + Date.parse(hold.expiresAt) - Date.parse(data.serverNow)
@@ -138,7 +158,7 @@ export default function SeatPicker({
               requestId: (requestKey.current ??= crypto.randomUUID()),
             }
           : op === "checkout"
-            ? { method }
+            ? { method, scenario }
             : {};
       const res = await fetch(url, {
         method: "POST",
@@ -174,6 +194,9 @@ export default function SeatPicker({
   useEffect(() => {
     if (!data) return;
     if (data.receipt) {
+      if (booking !== data.receipt.holdId)
+        router.replace(seatUrl + "&booking=" + data.receipt.holdId);
+      notify("");
       sessionStorage.removeItem(marker);
       return;
     }
@@ -199,7 +222,7 @@ export default function SeatPicker({
     window.scrollTo(0, 0);
   }, [hold?.id, receipt?.id]);
   useEffect(() => {
-    if (!data || data.hold) return;
+    if (!data || data.hold || data.receipt) return;
     const taken = data.seats
       .filter((s) => picked.includes(s.id) && s.status !== "AVAILABLE")
       .map((s) => s.id);
@@ -252,47 +275,106 @@ export default function SeatPicker({
     setConflicts([]);
     notify("");
   }
-  if (receipt)
+  if (receipt) {
+    const pending = receipt.status === "PENDING";
+    const paid = receipt.status === "PAID";
+    const checking =
+      receipt.checkBy &&
+      Date.parse(data.serverNow) >= Date.parse(receipt.checkBy);
+    const ended = Date.parse(data.serverNow) >= endsAt;
     return (
       <section className="receipt">
-        <CheckCircle2 aria-hidden="true" />
-        <h2>예매가 완료되었습니다</h2>
+        {paid ? (
+          <CheckCircle2 aria-hidden="true" />
+        ) : pending ? (
+          <Timer aria-hidden="true" />
+        ) : null}
+        <h2 role="status">
+          {paid
+            ? ended
+              ? "공연 종료"
+              : "예매가 완료되었습니다"
+            : pending
+              ? checking
+                ? "결제 결과 재확인 중"
+                : "결제 확인 중"
+              : "결제가 승인되지 않았습니다"}
+        </h2>
         <p>
           모의 결제 ·{" "}
           {receipt.paymentMethod === "CARD" ? "신용카드" : "간편결제"} ·{" "}
+          {!paid && "요청 금액 "}
           {won(receipt.amount)}
+          {receipt.resolvedAt && (
+            <>
+              <br />
+              {new Date(receipt.resolvedAt).toLocaleString("ko-KR", {
+                timeZone: "Asia/Seoul",
+              })}
+            </>
+          )}
         </p>
         <div className="reference">
-          예매 번호 <strong>{receipt.id}</strong>
+          {paid ? "예매" : "주문"} 번호 <strong>{receipt.id}</strong>
         </div>
-        <p>입장 시 좌석별 QR 코드를 보여 주세요.</p>
+        {!paid ? (
+          <p>
+            {pending
+              ? "결과를 자동으로 확인합니다. 화면을 닫아도 예매 내역에서 확인할 수 있습니다."
+              : "청구된 금액은 없습니다. 좌석을 다시 선택해 주세요."}
+          </p>
+        ) : (
+          !ended && <p>입장 시 좌석별 QR 코드를 보여 주세요.</p>
+        )}
         {receipt.items.map((item) => {
           const seat = seats.find((s) => s.id === item.showSeatId)!;
           return (
-            <div className="pass" key={item.ticketId}>
+            <div className="pass" key={item.showSeatId}>
               <strong>
                 {seat.grade}석 · {seat.label}
               </strong>
               <span>{won(item.price)}</span>
-              <div className="admissionCode">
-                <QRCodeSVG
-                  value={item.ticketId}
-                  size={222}
-                  level="M"
-                  marginSize={4}
-                  role="img"
-                  aria-label={seat.label + " 입장용 QR 코드"}
-                />
-              </div>
-              <small>티켓 번호 {item.ticketId}</small>
+              {paid && !ended && item.ticketId && (
+                <div className="admissionCode">
+                  <QRCodeSVG
+                    value={item.ticketId}
+                    size={222}
+                    level="M"
+                    marginSize={4}
+                    role="img"
+                    aria-label={seat.label + " 입장용 QR 코드"}
+                  />
+                </div>
+              )}
+              {item.ticketId && <small>티켓 번호 {item.ticketId}</small>}
             </div>
           );
         })}
-        <Link className="primary" href="/?step=tickets">
-          내 티켓 보기
+        {pending ? (
+          <button
+            className="primary"
+            disabled={inventory.isFetching}
+            onClick={() => void refetch()}
+          >
+            결제 상태 다시 확인
+          </button>
+        ) : !paid ? (
+          <Link className="primary" replace href={seatUrl}>
+            좌석 다시 선택
+          </Link>
+        ) : (
+          !ended && (
+            <Link className="primary" href="/?step=tickets">
+              내 티켓 보기
+            </Link>
+          )
+        )}
+        <Link className="historyLink" href="/?step=history">
+          예매 내역 보기
         </Link>
       </section>
     );
+  }
   const summary = (
     <>
       {selected.map((s) => (
@@ -300,7 +382,18 @@ export default function SeatPicker({
           <span>
             {s.grade}석 · {s.label}
           </span>
-          <span>{won(s.price)}</span>
+          <span>
+            {won(s.price)}{" "}
+            {!hold && data.plan && (
+              <button
+                disabled={busy}
+                aria-label={s.label + " 선택 해제"}
+                onClick={() => toggle(s.id)}
+              >
+                ×
+              </button>
+            )}
+          </span>
         </div>
       ))}
       {selected.length > 0 && (
@@ -360,6 +453,17 @@ export default function SeatPicker({
                   간편결제
                 </label>
               </div>
+              <label className="mockChoice">
+                모의 결제 결과
+                <select
+                  value={scenario}
+                  onChange={(e) => setScenario(e.target.value)}
+                >
+                  <option value="APPROVE">즉시 승인</option>
+                  <option value="DECLINE">승인 거절</option>
+                  <option value="DELAY">지연 승인 (10초)</option>
+                </select>
+              </label>
             </fieldset>
             <p>모의 결제이며 실제로 청구되지 않습니다.</p>
             {message && <p role="alert">{message}</p>}
@@ -388,56 +492,86 @@ export default function SeatPicker({
           </span>
         </h3>
         <div className="stage">STAGE</div>
-        <div className="gridmap">
-          {seats.map((s) => {
-            const state =
-              s.status === "AVAILABLE" && picked.includes(s.id)
-                ? "PICKED"
-                : s.status;
-            const [icon, text] = states[state];
-            const info = [s.label, s.grade + "석", won(s.price), text].join(
-              " ",
-            );
-            return (
-              <button
-                key={s.id}
-                data-seat={s.label}
-                aria-label={info}
-                title={info}
-                aria-pressed={state === "PICKED"}
-                disabled={busy || s.status !== "AVAILABLE"}
-                onClick={() => toggle(s.id)}
-                className={[
-                  s.grade,
-                  state,
-                  conflicts.includes(s.id) ? "clash" : "",
-                ].join(" ")}
-              >
-                {s.label}
-                {icon && <b>{icon}</b>}
-              </button>
-            );
-          })}
-        </div>
+        {data.plan ? (
+          <PlanMap
+            plan={data.plan}
+            inventory={seats}
+            chosen={selected.map((s) =>
+              data.plan!.findIndex((p) => p.label === s.label),
+            )}
+            disabled={busy}
+            select={(i) => {
+              const seat = seats.find((s) => s.label === data.plan![i]!.label);
+              if (seat) toggle(seat.id);
+            }}
+          />
+        ) : (
+          <div className="gridmap">
+            {seats.map((s) => {
+              const state =
+                s.status === "AVAILABLE" && picked.includes(s.id)
+                  ? "PICKED"
+                  : s.status;
+              const [icon, text] = states[state];
+              const info = [s.label, s.grade + "석", won(s.price), text].join(
+                " ",
+              );
+              return (
+                <button
+                  key={s.id}
+                  data-seat={s.label}
+                  aria-label={info}
+                  title={info}
+                  aria-pressed={state === "PICKED"}
+                  disabled={busy || s.status !== "AVAILABLE"}
+                  onClick={() => toggle(s.id)}
+                  className={[
+                    s.grade,
+                    state,
+                    conflicts.includes(s.id) ? "clash" : "",
+                  ].join(" ")}
+                >
+                  {s.label}
+                  {icon && <b>{icon}</b>}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="legend">
-          {[...new Map(seats.map((s) => [s.grade, s.price]))].map(
-            ([grade, price]) => (
-              <span key={grade}>
-                <i className={grade} />
-                {grade}석 {won(price)}
-              </span>
-            ),
-          )}
+          {[...ranges].map(([grade, [min, max]]) => (
+            <span key={grade}>
+              <i
+                style={
+                  data.plan
+                    ? {
+                        background:
+                          grade === "R"
+                            ? "#f9dda4"
+                            : grade === "S"
+                              ? "#bce7dd"
+                              : "#c7d8fc",
+                      }
+                    : undefined
+                }
+                className={grade === "R" ? "R" : "S"}
+              />
+              {grade}석 {won(min)}
+              {min !== max && " ~ " + won(max)}
+            </span>
+          ))}
         </div>
-        <div className="symbols">
-          {Object.values(states)
-            .slice(1)
-            .map(([icon, text]) => (
-              <span key={text}>
-                {icon} {text}
-              </span>
-            ))}
-        </div>
+        {!data.plan && (
+          <div className="symbols">
+            {Object.values(states)
+              .slice(1)
+              .map(([icon, text]) => (
+                <span key={text}>
+                  {icon} {text}
+                </span>
+              ))}
+          </div>
+        )}
       </div>
       <div className="basket">
         <div className="basketLine">

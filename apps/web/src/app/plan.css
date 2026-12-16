@@ -1,0 +1,50 @@
+.planMap {
+  min-width: 0;
+  text-align: left;
+}
+.planTools,
+.pointList {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.planMap :is(button, select) {
+  font-size: 14px;
+  min-height: 38px;
+  background: white;
+  color: #134943;
+  padding: 6px 12px;
+  border: 1px solid #bccfcb;
+  border-radius: 9px;
+}
+.planMap button[aria-pressed="true"],
+.planMap button[aria-expanded="true"] {
+  background: #007561;
+  color: white;
+}
+.planMap button:disabled {
+  opacity: 0.55;
+}
+.mapSurface {
+  touch-action: none;
+  cursor: grab;
+  background: #f3f7f6;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.mapSurface:active {
+  cursor: grabbing;
+}
+.mapHint {
+  font-size: 13px;
+  color: #516862;
+  margin: 8px 0;
+}
+.pointList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+  max-height: 300px;
+  overflow: auto;
+}

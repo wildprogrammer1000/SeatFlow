@@ -1,3 +1,4 @@
+import { change, studio } from "./studio";
 import {
   BadRequestException,
   Body,
@@ -17,14 +18,8 @@ import {
 import { Prisma, PrismaClient, type Role } from "@prisma/client";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import {checkout,receipt,bookings} from "./orders";
-import {
-  acquire,
-  expireDue,
-  inspectHold,
-  mine,
-  withShow,
-} from "./holds";
+import { checkout, receipt, bookings } from "./orders";
+import { acquire, expireDue, inspectHold, mine, withShow } from "./holds";
 import { hashPassword, verifyPassword } from "./password";
 export const db = new PrismaClient();
 const digest = (token: string) =>
@@ -52,7 +47,11 @@ function sessionId(cookie = "") {
 async function authorize(cookie: string, role?: Role) {
   const session = await db.session.findUnique({
     where: { digest: sessionId(cookie) },
-    select: { displayName: true, expiresAt: true, user: { select: publicUser } },
+    select: {
+      displayName: true,
+      expiresAt: true,
+      user: { select: publicUser },
+    },
   });
   if (!session || session.expiresAt <= new Date())
     throw new UnauthorizedException("로그인이 필요합니다.");
@@ -68,6 +67,8 @@ type Show = {
   id: string;
   startsAt: Date;
   opensAt: Date;
+  paused: boolean;
+  closesAt: Date | null;
   layout: { venue: { name: string } };
   seats: { price: number; status: string }[];
 };
@@ -84,7 +85,7 @@ function describe(show: Show, now: Date) {
       ? show.seats.reduce((min, s) => Math.min(min, s.price), Infinity)
       : null,
     status:
-      now >= show.startsAt
+      show.paused || now >= (show.closesAt ?? show.startsAt)
         ? "CLOSED"
         : now < show.opensAt
           ? "UPCOMING"
@@ -299,10 +300,19 @@ export class CatalogController {
   @Get("auth/me") me(@Headers("cookie") cookie: string) {
     return authorize(cookie);
   }
+  @Get("admin/studio") async workspace(@Headers("cookie") cookie: string) {
+    return studio(db, (await authorize(cookie, "ORGANIZER")).id);
+  }
+  @Post("admin/studio") @HttpCode(200) async edit(
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    return change(db, (await authorize(cookie, "ORGANIZER")).id, body);
+  }
   @Get("admin/performances") async admin(@Headers("cookie") cookie: string) {
     const user = await authorize(cookie, "ORGANIZER");
     return db.performance.findMany({
-      where: { organizerId: user.id },
+      where: { organizerId: user.id, deleted: false },
       select: { id: true, title: true },
     });
   }
@@ -333,6 +343,8 @@ export class CatalogController {
     await expireDue(db);
     const results = await db.performance.findMany({
       where: {
+        visible: true,
+        deleted: false,
         shows: { some: where },
         OR: [
           { title: { contains: q, mode: "insensitive" } },
@@ -356,7 +368,7 @@ export class CatalogController {
   @Get("performances/:id") async detail(@Param("id") id: string) {
     await expireDue(db);
     const item = await db.performance.findUnique({
-      where: { id },
+      where: { id, visible: true, deleted: false },
       include: { shows: { include: summary, orderBy: { startsAt: "asc" } } },
     });
     if (!item) throw new NotFoundException("공연을 찾을 수 없습니다.");
@@ -367,11 +379,11 @@ export class CatalogController {
   @Get("tickets")
   async tickets(@Headers("cookie") cookie: string) {
     const { id: userId } = await authorize(cookie, "AUDIENCE");
-    return bookings(db,userId,true);
+    return bookings(db, userId, true);
   }
   @Get("orders")
-  async history(@Headers("cookie") cookie:string){
-    return bookings(db,(await authorize(cookie,"AUDIENCE")).id,false);
+  async history(@Headers("cookie") cookie: string) {
+    return bookings(db, (await authorize(cookie, "AUDIENCE")).id, false);
   }
   @Post("holds/:id/checkout")
   @HttpCode(200)
@@ -389,33 +401,44 @@ export class CatalogController {
   ) {
     const user = await authorize(cookie, "AUDIENCE");
     return withShow(db, id, async (tx, serverNow) => {
-      const result=await receipt(tx,user.id,id,typeof booking==="string"?booking:undefined);
+      const result = await receipt(
+        tx,
+        user.id,
+        id,
+        typeof booking === "string" ? booking : undefined,
+      );
       const show = await tx.showtime.findUnique({
         where: { id },
         include: {
-          ...summary,
-          seats: {
-            include: { seat: true },
-            orderBy: [{ seat: { row: "asc" } }, { seat: { col: "asc" } }],
-          },
+          layout: { select: { plan: true, venue: { select: { name: true } } } },
+          performance: { select: { visible: true } },
         },
       });
-      if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
+      if (!show?.performance.visible)
+        throw new NotFoundException("회차를 찾을 수 없습니다.");
+      // A single join avoids a composite-key OR expression per seat on large layouts.
+      const seats = await tx.$queryRaw<
+        Array<{
+          id: string;
+          label: string;
+          grade: string;
+          row: number;
+          col: number;
+          price: number;
+          status: string;
+        }>
+      >`
+        SELECT s.id,l.label,l.grade,l.row,l.col,s.price,s.status
+        FROM "ShowSeat" s JOIN "LayoutSeat" l ON l.id=s."seatId" AND l."layoutId"=s."layoutId"
+        WHERE s."showtimeId"=${id} ORDER BY l.row,l.col`;
       return {
-        ...describe(show, serverNow),
+        ...describe({ ...show, seats }, serverNow),
         serverNow,
         hold: await mine(tx, id, user.id),
-        receipt:result,
+        receipt: result,
+        plan: show.layout.plan,
         performanceId: show.performanceId,
-        seats: show.seats.map(({ id, seat, price, status }) => ({
-          id,
-          label: seat.label,
-          grade: seat.grade,
-          row: seat.row,
-          col: seat.col,
-          price,
-          status,
-        })),
+        seats,
       };
     });
   }

@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { db, CatalogController } from "./catalog";
-import {reconcile} from "./orders";
+import { reconcile } from "./orders";
 import { seedSeats } from "./seed";
 import Redis from "ioredis";
 const redis = new Redis(process.env.REDIS_URL!);
@@ -33,19 +33,29 @@ class AppController {
 @Module({ controllers: [AppController, CatalogController] })
 class AppModule {}
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app =
+    await NestFactory.create<
+      import("@nestjs/platform-express").NestExpressApplication
+    >(AppModule);
+  app.useBodyParser("json", { limit: "5mb" });
   const port = Number(process.env.PORT);
-  if (!process.env.SAME_ORIGIN_ONLY) app.enableCors({
-    origin: [
-      "http://127.0.0.1:" + (port - 1000),
-      "http://localhost:" + (port - 1000),
-    ],
-  });
+  if (!process.env.SAME_ORIGIN_ONLY)
+    app.enableCors({
+      origin: [
+        "http://127.0.0.1:" + (port - 1000),
+        "http://localhost:" + (port - 1000),
+      ],
+    });
   await seedSeats(db);
   await app.listen(port, process.env.BIND_HOST || "127.0.0.1");
-  const run=async()=>{
-    try{await reconcile(db)}catch(error){console.error("결제 조회 실패",error)}
-    finally{setTimeout(run,1000).unref()}
+  const run = async () => {
+    try {
+      await reconcile(db);
+    } catch (error) {
+      console.error("결제 조회 실패", error);
+    } finally {
+      setTimeout(run, 1000).unref();
+    }
   };
   void run();
   process.send?.({ url: await app.getUrl() });
