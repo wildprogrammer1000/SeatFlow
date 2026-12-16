@@ -229,3 +229,46 @@
 .studio .queueControl strong {
   color: #007561;
 }
+.studio .facing {
+  margin: 10px 0 14px;
+  padding: 10px 12px 12px;
+  background: #f4f8f6;
+  border-radius: 12px;
+}
+.studio .facing legend,
+.studio .zoneBar {
+  font-size: 14px;
+  font-weight: 650;
+}
+.studio .facing p {
+  margin: 7px 0 10px;
+  font-size: 12px;
+}
+.studio .facing button,
+.studio .createBlock {
+  width: 100%;
+}
+.studio .zoneBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-height: 120px;
+  overflow: auto;
+}
+.studio .zoneBar button {
+  padding: 7px 12px;
+  border-radius: 24px;
+}
+.studio .zoneBar button[aria-pressed="true"] {
+  background: #007561;
+  color: white;
+}
+.studio .zoneBar span {
+  margin-left: auto;
+  color: #007561;
+}
+.studio .preview .planTools select {
+  width: auto;
+  margin: 0;
+}
