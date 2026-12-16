@@ -1,3 +1,4 @@
+import { requirePass } from "./queue";
 import { EventEmitter } from "node:events";
 import type { Server as HttpServer } from "node:http";
 import type { Inventory, PrismaClient } from "@prisma/client";
@@ -40,23 +41,24 @@ export function attachLive(
       const id = socket.handshake.auth.showId;
       if (typeof id !== "string" || !id || id.length > 128) throw Error();
       const session = digest(socket.request.headers.cookie ?? "");
-      if (
-        !(await db.session.findFirst({
-          where: {
-            digest: session,
-            expiresAt: { gt: new Date() },
-            user: { role: "AUDIENCE" },
-          },
-          select: { digest: true },
-        }))
-      )
-        throw Error();
+      const viewer = await db.session.findFirst({
+        where: {
+          digest: session,
+          expiresAt: { gt: new Date() },
+          user: { role: "AUDIENCE" },
+        },
+        select: { userId: true },
+      });
+      if (!viewer) throw Error();
       socket.data.session = session;
       const show = await db.showtime.findFirst({
         where: { id, performance: { visible: true, deleted: false } },
-        select: { id: true },
+        select: { id: true, queueLimit: true, queueEpoch: true },
       });
       if (!show) throw Error();
+      const ms = await requirePass(show, viewer.userId);
+      socket.data.expires = ms ? Date.now() + ms : Infinity;
+      socket.data.epoch = show.queueEpoch;
       socket.data.showId = id;
       next();
     } catch {
@@ -103,8 +105,15 @@ export function attachLive(
         id: { in: ids },
         performance: { visible: true, deleted: false },
       },
-      select: { id: true, revision: true },
+      select: { id: true, revision: true, queueEpoch: true },
     });
+    const epochs = new Map(shows.map((s) => [s.id, s.queueEpoch]));
+    for (const socket of sockets)
+      if (
+        socket.data.expires <= Date.now() ||
+        epochs.get(socket.data.showId) !== socket.data.epoch
+      )
+        socket.disconnect(true);
     const active = new Set(shows.map((s) => s.id));
     for (const id of ids)
       if (!active.has(id)) io.in(room(id)).disconnectSockets();

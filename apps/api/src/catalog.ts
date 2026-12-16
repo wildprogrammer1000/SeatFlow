@@ -1,3 +1,4 @@
+import { line, requirePass } from "./queue";
 import { change, studio } from "./studio";
 import {
   BadRequestException,
@@ -74,6 +75,7 @@ const summary = {
   seats: { select: { price: true, status: true } },
 };
 type Show = {
+  queueLimit: number;
   id: string;
   startsAt: Date;
   opensAt: Date;
@@ -86,6 +88,7 @@ function describe(show: Show, now: Date) {
   const remaining = show.seats.filter((s) => s.status === "AVAILABLE").length;
   return {
     id: show.id,
+    queueLimit: show.queueLimit,
     venue: show.layout.venue.name,
     startsAt: show.startsAt,
     opensAt: show.opensAt,
@@ -439,13 +442,49 @@ export class CatalogController {
   ) {
     return checkout(db, id, (await authorize(cookie, "AUDIENCE")).id, body);
   }
+  @Post("showtimes/:id/queue")
+  @HttpCode(200)
+  async queue(
+    @Param("id") id: string,
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    const user = await authorize(cookie, "AUDIENCE");
+    const input = z
+      .object({ action: z.enum(["join", "leave"]) })
+      .safeParse(body);
+    if (!input.success)
+      throw new BadRequestException("대기 요청을 확인하세요.");
+    const show = await db.showtime.findFirst({
+      where: { id, performance: { visible: true, deleted: false } },
+    });
+    if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
+    if (
+      input.data.action === "join" &&
+      (show.paused ||
+        show.opensAt > new Date() ||
+        (show.closesAt ?? show.startsAt) <= new Date())
+    )
+      throw new ConflictException("판매 중인 회차가 아닙니다.");
+    return line(show, input.data.action, user.id);
+  }
+  @Get("admin/showtimes/:id/queue")
+  async monitor(@Param("id") id: string, @Headers("cookie") cookie: string) {
+    const owner = await authorize(cookie, "ORGANIZER");
+    const show = await db.showtime.findFirst({
+      where: { id, performance: { organizerId: owner.id, deleted: false } },
+    });
+    if (!show) throw new NotFoundException("담당 회차를 찾을 수 없습니다.");
+    const { active, waiting, limit } = await line(show, "stats");
+    return { active, waiting, limit };
+  }
   @Get("showtimes/:id/seats") async seats(
     @Query("booking") booking: string | undefined,
     @Param("id") id: string,
     @Headers("cookie") cookie: string,
   ) {
     const user = await authorize(cookie, "AUDIENCE");
-    return withShow(db, id, async (tx, serverNow, _show, apply) => {
+    return withShow(db, id, async (tx, serverNow, schedule, apply) => {
       const result = await receipt(
         tx,
         apply,
@@ -453,6 +492,9 @@ export class CatalogController {
         id,
         typeof booking === "string" ? booking : undefined,
       );
+      const hold = await mine(tx, id, user.id);
+      const remainingMs =
+        result || hold ? 0 : await requirePass(schedule, user.id);
       const show = await tx.showtime.findUnique({
         where: { id },
         include: {
@@ -480,7 +522,8 @@ export class CatalogController {
       return {
         ...describe({ ...show, seats }, serverNow),
         serverNow,
-        hold: await mine(tx, id, user.id),
+        hold,
+        remainingMs,
         receipt: result,
         provider: provider(),
         revision: show.revision,

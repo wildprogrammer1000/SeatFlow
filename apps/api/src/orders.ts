@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { type ApplySeats, clock, mine, withShow } from "./holds";
 
+import { line } from "./queue";
 import { gateway, provider, notification, type Outcome } from "./payments";
 type Tx = Prisma.TransactionClient;
 const fields = {
@@ -141,7 +142,7 @@ export async function checkout(
     throw new ForbiddenException("본인의 예매만 결제할 수 있습니다.");
   const { showtimeId } = owner;
   const { scenario, method } = input.data;
-  const accepted = await withShow(db, showtimeId, async (tx) => {
+  const accepted = await withShow(db, showtimeId, async (tx, _now, show) => {
     // The original choice wins even when a retry carries a different scenario or method.
     if (await tx.order.findUnique({ where: { holdId }, select: { id: true } }))
       return true;
@@ -185,12 +186,15 @@ export async function checkout(
         },
       },
     });
-    return true;
+    return show;
   });
   if (!accepted)
     throw new GoneException(
       "결제 시간이 만료되었습니다. 좌석을 다시 선택하세요.",
     );
+  // A new order no longer needs a selection slot. Replays must not release a later pass.
+  if (accepted !== true && accepted.queueLimit)
+    await line(accepted, "leave", userId).catch(() => undefined);
   // Persist acceptance separately so an interruption can be recovered without charging again.
   await processOrder(db, holdId);
   return db.order.findUniqueOrThrow({ where: { holdId }, select: fields });
