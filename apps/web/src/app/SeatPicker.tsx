@@ -7,6 +7,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { Timer, CheckCircle2, CreditCard, Smartphone } from "lucide-react";
 
+import PlanMap, { type Point } from "./PlanMap";
 type Seat = {
   id: string;
   label: string;
@@ -28,6 +29,7 @@ type Snapshot = {
     amount: number;
     items: { showSeatId: string; ticketId: string | null; price: number }[];
   } | null;
+  plan: Point[] | null;
   seats: Seat[];
   remaining: number;
   total: number;
@@ -107,6 +109,14 @@ export default function SeatPicker({
   const receipt = data?.receipt;
   const hold = receipt ? null : data?.hold;
   const seats = data?.seats ?? [];
+  const ranges = new Map<string, [number, number]>();
+  for (const seat of seats) {
+    const [min, max] = ranges.get(seat.grade) ?? [seat.price, seat.price];
+    ranges.set(seat.grade, [
+      Math.min(min, seat.price),
+      Math.max(max, seat.price),
+    ]);
+  }
   const deadline =
     hold && data
       ? data.anchor + Date.parse(hold.expiresAt) - Date.parse(data.serverNow)
@@ -372,7 +382,18 @@ export default function SeatPicker({
           <span>
             {s.grade}석 · {s.label}
           </span>
-          <span>{won(s.price)}</span>
+          <span>
+            {won(s.price)}{" "}
+            {!hold && data.plan && (
+              <button
+                disabled={busy}
+                aria-label={s.label + " 선택 해제"}
+                onClick={() => toggle(s.id)}
+              >
+                ×
+              </button>
+            )}
+          </span>
         </div>
       ))}
       {selected.length > 0 && (
@@ -471,56 +492,86 @@ export default function SeatPicker({
           </span>
         </h3>
         <div className="stage">STAGE</div>
-        <div className="gridmap">
-          {seats.map((s) => {
-            const state =
-              s.status === "AVAILABLE" && picked.includes(s.id)
-                ? "PICKED"
-                : s.status;
-            const [icon, text] = states[state];
-            const info = [s.label, s.grade + "석", won(s.price), text].join(
-              " ",
-            );
-            return (
-              <button
-                key={s.id}
-                data-seat={s.label}
-                aria-label={info}
-                title={info}
-                aria-pressed={state === "PICKED"}
-                disabled={busy || s.status !== "AVAILABLE"}
-                onClick={() => toggle(s.id)}
-                className={[
-                  s.grade,
-                  state,
-                  conflicts.includes(s.id) ? "clash" : "",
-                ].join(" ")}
-              >
-                {s.label}
-                {icon && <b>{icon}</b>}
-              </button>
-            );
-          })}
-        </div>
+        {data.plan ? (
+          <PlanMap
+            plan={data.plan}
+            inventory={seats}
+            chosen={selected.map((s) =>
+              data.plan!.findIndex((p) => p.label === s.label),
+            )}
+            disabled={busy}
+            select={(i) => {
+              const seat = seats.find((s) => s.label === data.plan![i]!.label);
+              if (seat) toggle(seat.id);
+            }}
+          />
+        ) : (
+          <div className="gridmap">
+            {seats.map((s) => {
+              const state =
+                s.status === "AVAILABLE" && picked.includes(s.id)
+                  ? "PICKED"
+                  : s.status;
+              const [icon, text] = states[state];
+              const info = [s.label, s.grade + "석", won(s.price), text].join(
+                " ",
+              );
+              return (
+                <button
+                  key={s.id}
+                  data-seat={s.label}
+                  aria-label={info}
+                  title={info}
+                  aria-pressed={state === "PICKED"}
+                  disabled={busy || s.status !== "AVAILABLE"}
+                  onClick={() => toggle(s.id)}
+                  className={[
+                    s.grade,
+                    state,
+                    conflicts.includes(s.id) ? "clash" : "",
+                  ].join(" ")}
+                >
+                  {s.label}
+                  {icon && <b>{icon}</b>}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="legend">
-          {[...new Map(seats.map((s) => [s.grade, s.price]))].map(
-            ([grade, price]) => (
-              <span key={grade}>
-                <i className={grade} />
-                {grade}석 {won(price)}
-              </span>
-            ),
-          )}
+          {[...ranges].map(([grade, [min, max]]) => (
+            <span key={grade}>
+              <i
+                style={
+                  data.plan
+                    ? {
+                        background:
+                          grade === "R"
+                            ? "#f9dda4"
+                            : grade === "S"
+                              ? "#bce7dd"
+                              : "#c7d8fc",
+                      }
+                    : undefined
+                }
+                className={grade === "R" ? "R" : "S"}
+              />
+              {grade}석 {won(min)}
+              {min !== max && " ~ " + won(max)}
+            </span>
+          ))}
         </div>
-        <div className="symbols">
-          {Object.values(states)
-            .slice(1)
-            .map(([icon, text]) => (
-              <span key={text}>
-                {icon} {text}
-              </span>
-            ))}
-        </div>
+        {!data.plan && (
+          <div className="symbols">
+            {Object.values(states)
+              .slice(1)
+              .map(([icon, text]) => (
+                <span key={text}>
+                  {icon} {text}
+                </span>
+              ))}
+          </div>
+        )}
       </div>
       <div className="basket">
         <div className="basketLine">

@@ -28,7 +28,12 @@ const selection = z.object({
     .refine((ids) => new Set(ids).size === ids.length),
   requestId: z.string().uuid().optional(),
 });
-type Schedule = { opensAt: Date; startsAt: Date };
+type Schedule = {
+  paused: boolean;
+  performanceId: string;
+  opensAt: Date;
+  startsAt: Date;
+};
 export async function clock(tx: Tx) {
   const [row] = await tx.$queryRaw<
     { now: Date }[]
@@ -64,7 +69,7 @@ export function withShow<T>(
   return db.$transaction(async (tx) => {
     const [show] = await tx.$queryRaw<
       Schedule[]
-    >`SELECT "opensAt","startsAt" FROM "Showtime" WHERE id=${showtimeId} FOR UPDATE`;
+    >`SELECT s."opensAt",COALESCE(s."closesAt",s."startsAt") AS "startsAt",s.paused,s."performanceId" FROM "Showtime" s WHERE s.id=${showtimeId} FOR UPDATE OF s`;
     if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
     const now = await clock(tx);
     const expired = await tx.hold.findMany({
@@ -130,7 +135,15 @@ export async function acquire(
     )
     .digest("hex");
   return withShow(db, showtimeId, async (tx, now, show) => {
-    if (now < show.opensAt || now >= show.startsAt)
+    if (
+      !(await tx.performance.findUnique({
+        where: { id: show.performanceId, visible: true, deleted: false },
+        select: { id: true },
+      })) ||
+      show.paused ||
+      now < show.opensAt ||
+      now >= show.startsAt
+    )
       throw new ConflictException("판매 중인 회차가 아닙니다.");
     if (
       await tx.order.findFirst({

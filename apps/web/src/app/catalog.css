@@ -1051,3 +1051,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.catalog nav .studioLink {
+  display: inline-block;
+  color: var(--teal);
+  white-space: nowrap;
+}

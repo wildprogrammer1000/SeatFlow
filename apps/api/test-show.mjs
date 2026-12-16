@@ -45,7 +45,13 @@ try {
   ]);
   const result = spawnSync(
     browser ? process.execPath : "pnpm",
-    browser ? ["tests/holds.browser.mjs"] : ["exec", "vitest", "run"],
+    browser
+      ? [
+          process.argv.includes("--studio")
+            ? "tests/studio.browser.mjs"
+            : "tests/holds.browser.mjs",
+        ]
+      : ["exec", "vitest", "run"],
     {
       cwd: "../..",
       stdio: "inherit",

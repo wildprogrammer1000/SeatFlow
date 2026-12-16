@@ -115,7 +115,8 @@ export async function recordMvp({
   await text("내 티켓 보기").click();
   await page.locator(".ticketRow").waitFor();
   await caption("내 티켓   /   공연이 끝나지 않은 확정 예매만 확인합니다.");
-  await text("예매 내역").click();
+  await page.locator(".nameButton").click();
+  await text("예약 내역").click();
   await page.locator(".ticketRow").nth(1).waitFor();
   await caption(
     "예매 내역   /   승인과 거절 모두 기록됩니다. 관객 2의 예매는 보이지 않습니다.",
@@ -142,6 +143,7 @@ export async function recordMvp({
     "2회차에 판매된 A2, 1회차에서는 선택할 수 있습니다. 회차마다 재고가 독립적입니다.",
     4300,
   );
+  await page.locator(".nameButton").click();
   await text("내 티켓").click();
   await page.locator(".ticketRow").waitFor();
   await caption("SeatFlow    /    한 건의 확정 예매, 두 장의 티켓", 3000);

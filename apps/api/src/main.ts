@@ -33,14 +33,19 @@ class AppController {
 @Module({ controllers: [AppController, CatalogController] })
 class AppModule {}
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app =
+    await NestFactory.create<
+      import("@nestjs/platform-express").NestExpressApplication
+    >(AppModule);
+  app.useBodyParser("json", { limit: "5mb" });
   const port = Number(process.env.PORT);
-  if (!process.env.SAME_ORIGIN_ONLY) app.enableCors({
-    origin: [
-      "http://127.0.0.1:" + (port - 1000),
-      "http://localhost:" + (port - 1000),
-    ],
-  });
+  if (!process.env.SAME_ORIGIN_ONLY)
+    app.enableCors({
+      origin: [
+        "http://127.0.0.1:" + (port - 1000),
+        "http://localhost:" + (port - 1000),
+      ],
+    });
   await seedSeats(db);
   await app.listen(port, process.env.BIND_HOST || "127.0.0.1");
   const run = async () => {

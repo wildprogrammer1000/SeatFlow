@@ -1,0 +1,324 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from "@nestjs/common";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { expireDue } from "./holds";
+
+const str = (n = 100) => z.string().trim().min(1).max(n);
+const price = z.number().int().min(1).max(100000000);
+const coord = z.number().int().min(0).max(9999);
+const point = z.object({
+  x: coord,
+  y: coord,
+  zone: str(16),
+  label: str(32),
+  grade: str(12),
+  price: price.or(z.literal(0)),
+  blocked: z.boolean(),
+});
+const command = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("layout"),
+    id: str().optional(),
+    venueId: str().optional(),
+    name: str(60),
+    publish: z.boolean(),
+    plan: z.array(point).min(1).max(10000),
+  }),
+  z.object({
+    action: z.literal("save"),
+    id: str().optional(),
+    title: str(),
+    genre: str(30),
+    minutes: z.number().int().min(1).max(1440),
+    description: str(5000),
+    poster: z
+      .string()
+      .max(700000)
+      .regex(/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+=*$/)
+      .nullable(),
+  }),
+  z.object({
+    action: z.literal("visibility"),
+    id: str(),
+    visible: z.boolean(),
+  }),
+  z.object({ action: z.literal("delete"), id: str() }),
+  z.object({
+    action: z.literal("pause"),
+    id: str(),
+    showId: str(),
+    paused: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("schedule"),
+    id: str(),
+    layoutId: str(),
+    startsAt: z.iso.datetime(),
+    opensAt: z.iso.datetime(),
+    closesAt: z.iso.datetime(),
+    prices: z.record(str(12), price),
+  }),
+]);
+type Point = z.infer<typeof point>;
+async function layout(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  c: Extract<z.infer<typeof command>, { action: "layout" }>,
+) {
+  const { name, plan, publish } = c;
+  const sellable = plan.filter((p) => !p.blocked);
+  if (publish) {
+    const labels = new Set<string>(),
+      positions = new Set<string>();
+    if (!sellable.length)
+      throw new BadRequestException("판매할 좌석이 없습니다.");
+    for (const p of plan) {
+      const pos = p.x + ":" + p.y;
+      if (labels.has(p.label) || positions.has(pos) || (!p.blocked && !p.price))
+        throw new BadRequestException(
+          p.label + " 번호 중복, 위치 겹침 또는 가격 누락을 확인하세요.",
+        );
+      labels.add(p.label);
+      positions.add(pos);
+    }
+  }
+  const venueId = c.venueId ?? randomUUID();
+  if (!c.venueId)
+    await tx.venue.create({ data: { name, ownerId, id: venueId } });
+  const venue = await tx.venue.findFirst({ where: { id: venueId, ownerId } });
+  if (!venue) throw new NotFoundException("담당 공연장이 아닙니다.");
+  const id = c.id ?? randomUUID();
+  if (c.id) {
+    const edit = await tx.layoutVersion.updateMany({
+      where: { id, venueId, publishedAt: null },
+      data: { plan },
+    });
+    if (!edit.count)
+      throw new ConflictException("게시본은 새 버전으로 편집하세요.");
+  } else {
+    const last = await tx.layoutVersion.aggregate({
+      where: { venueId },
+      _max: { version: true },
+    });
+    await tx.layoutVersion.create({
+      data: { id, venueId, version: (last._max.version ?? 0) + 1, plan },
+    });
+  }
+  if (publish) {
+    await tx.seat.createMany({
+      data: sellable.map((p) => ({
+        id: randomUUID(),
+        layoutId: id,
+        label: p.label,
+        grade: p.grade,
+        row: p.y + 1,
+        col: p.x + 1,
+      })),
+    });
+    await tx.layoutVersion.update({
+      where: { id },
+      data: { publishedAt: new Date() },
+    });
+  }
+  return { id, venueId };
+}
+
+export async function change(db: PrismaClient, ownerId: string, body: unknown) {
+  const parsed = command.safeParse(body);
+  if (!parsed.success)
+    throw new BadRequestException(
+      "필수 항목과 날짜, 좌석 수, 가격을 확인하세요.",
+    );
+  const c = parsed.data;
+  return db.$transaction(
+    async (tx) => {
+      // Serialize edits by organizer, then take the same show locks as checkout.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${ownerId} FOR UPDATE`;
+      if (c.action === "layout") return layout(tx, ownerId, c);
+      if (c.action === "save") {
+        const { action, id, ...data } = c;
+        if (!id)
+          return tx.performance.create({
+            data: {
+              ...data,
+              id: randomUUID(),
+              organizerId: ownerId,
+              visible: false,
+            },
+            select: { id: true },
+          });
+      }
+      const id = c.id!;
+      const item = await tx.performance.findFirst({
+        where: { id, organizerId: ownerId, deleted: false },
+      });
+      if (!item) throw new NotFoundException("담당 공연을 찾을 수 없습니다.");
+      await tx.$queryRaw`SELECT id FROM "Showtime" WHERE "performanceId"=${id} ORDER BY id FOR UPDATE`;
+      const shows = await tx.showtime.findMany({
+        where: { performanceId: id },
+      });
+      if (c.action === "schedule") {
+        const startsAt = new Date(c.startsAt),
+          opensAt = new Date(c.opensAt),
+          closesAt = new Date(c.closesAt);
+        if (
+          opensAt >= closesAt ||
+          closesAt > startsAt ||
+          closesAt <= new Date() ||
+          shows.some((s) => +s.startsAt === +startsAt)
+        )
+          throw new BadRequestException(
+            "중복 회차 또는 예매 시작·마감·공연 일시를 확인하세요.",
+          );
+        const version = await tx.layoutVersion.findFirst({
+          where: {
+            id: c.layoutId,
+            venue: { OR: [{ ownerId }, { ownerId: null }] },
+            publishedAt: { not: null },
+          },
+          include: { seats: true },
+        });
+        if (!version?.seats.length)
+          throw new BadRequestException("게시된 좌석도를 선택하세요.");
+        const plan = new Map(
+          ((version.plan ?? []) as Point[]).map((p) => [p.label, p.price]),
+        );
+        const showtimeId = randomUUID(),
+          layoutId = version.id;
+        await tx.showtime.create({
+          data: {
+            id: showtimeId,
+            layoutId,
+            performanceId: id,
+            startsAt,
+            opensAt,
+            closesAt,
+          },
+        });
+        await tx.showSeat.createMany({
+          data: version.seats.map((s) => {
+            const amount = Object.hasOwn(c.prices, s.grade)
+              ? c.prices[s.grade]
+              : plan.get(s.label);
+            if (!amount)
+              throw new BadRequestException(s.grade + "석 가격을 입력하세요.");
+            return {
+              id: randomUUID(),
+              showtimeId,
+              layoutId,
+              seatId: s.id,
+              price: amount,
+            };
+          }),
+        });
+        return { id, showtimeId };
+      }
+      if (c.action === "pause") {
+        const changed = await tx.showtime.updateMany({
+          where: { id: c.showId, performanceId: id },
+          data: { paused: c.paused },
+        });
+        if (!changed.count)
+          throw new NotFoundException("회차를 찾을 수 없습니다.");
+        return { id };
+      }
+      if (c.action === "visibility" && c.visible && !shows.length)
+        throw new ConflictException("회차를 먼저 추가하세요.");
+      if (
+        c.action === "delete" ||
+        (c.action === "visibility" && !c.visible) ||
+        (c.action === "save" && c.minutes !== item.minutes)
+      ) {
+        const busy = await tx.hold.findFirst({
+          where: {
+            showtime: { performanceId: id },
+            OR: [
+              { order: { isNot: null } },
+              { status: "ACTIVE", expiresAt: { gt: new Date() } },
+            ],
+          },
+        });
+        const sold = await tx.showSeat.findFirst({
+          where: { showtime: { performanceId: id }, status: "SOLD" },
+        });
+        if (busy || sold)
+          throw new ConflictException(
+            "예매 중이거나 기록이 있는 공연입니다. 삭제·비공개·시간 변경 대신 판매를 중지하세요.",
+          );
+      }
+      const { action, id: ignored, ...fields } = c;
+      await tx.performance.update({
+        where: { id },
+        data: action === "delete" ? { deleted: true, visible: false } : fields,
+      });
+      return { id };
+    },
+    { timeout: 30000 },
+  );
+}
+
+export async function studio(db: PrismaClient, ownerId: string) {
+  await expireDue(db);
+  const layouts = await db.layoutVersion.findMany({
+    where: { venue: { OR: [{ ownerId }, { ownerId: null }] } },
+    include: { venue: true },
+    orderBy: { version: "desc" },
+  });
+  const events = await db.performance.findMany({
+    where: { organizerId: ownerId, deleted: false },
+    include: {
+      shows: {
+        orderBy: { startsAt: "asc" },
+        include: {
+          seats: { select: { status: true } },
+          holds: {
+            where: { order: { isNot: null } },
+            select: {
+              user: { select: { name: true } },
+              order: {
+                select: {
+                  id: true,
+                  amount: true,
+                  status: true,
+                  items: {
+                    select: {
+                      showSeat: {
+                        select: { seat: { select: { label: true } } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  return {
+    layouts: layouts.map((l) => ({
+      ...l,
+      editable: l.venue.ownerId === ownerId,
+    })),
+    events: events.map(({ shows, ...p }) => ({
+      ...p,
+      shows: shows.map(({ seats, holds, ...s }) => ({
+        ...s,
+        total: seats.length,
+        sold: seats.filter((i) => i.status === "SOLD").length,
+        orders: holds.map(({ user, order }) => ({
+          name: user.name,
+          id: order!.id,
+          status: order!.status,
+          amount: order!.amount,
+          labels: order!.items.map((i) => i.showSeat.seat.label),
+        })),
+      })),
+    })),
+  };
+}

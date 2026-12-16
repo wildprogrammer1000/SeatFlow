@@ -18,6 +18,7 @@
     "test:reset": "pnpm --filter api run test:show --reset-only",
     "db:migrate": "pnpm --filter api db:migrate",
     "db:seed": "pnpm --filter api db:seed",
+    "test:studio": "pnpm --filter api run test:show --browser --studio",
     "test:holds": "pnpm --filter api run test:show --browser"
   },
   "devDependencies": {
