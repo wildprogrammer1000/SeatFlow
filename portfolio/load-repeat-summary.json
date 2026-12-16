@@ -1,0 +1,80 @@
+[
+  {
+    "n": 500,
+    "pattern": "hot",
+    "round": 1,
+    "limit": 12,
+    "wait95": 2912,
+    "hold95": 42.58,
+    "lock95": 14.86,
+    "conflicts": 499,
+    "errors": 0,
+    "sold": 1,
+    "duplicates": 0
+  },
+  {
+    "n": 500,
+    "pattern": "hot",
+    "round": 2,
+    "limit": 12,
+    "wait95": 2642,
+    "hold95": 40.02,
+    "lock95": 13.39,
+    "conflicts": 499,
+    "errors": 0,
+    "sold": 1,
+    "duplicates": 0
+  },
+  {
+    "n": 500,
+    "pattern": "hot",
+    "round": 3,
+    "limit": 12,
+    "wait95": 2681,
+    "hold95": 41.15,
+    "lock95": 13.28,
+    "conflicts": 499,
+    "errors": 0,
+    "sold": 1,
+    "duplicates": 0
+  },
+  {
+    "n": 500,
+    "pattern": "spread",
+    "round": 1,
+    "limit": 12,
+    "wait95": 4312,
+    "hold95": 73.43,
+    "lock95": 32.47,
+    "conflicts": 0,
+    "errors": 0,
+    "sold": 500,
+    "duplicates": 0
+  },
+  {
+    "n": 500,
+    "pattern": "spread",
+    "round": 2,
+    "limit": 12,
+    "wait95": 4665,
+    "hold95": 80.41,
+    "lock95": 34.04,
+    "conflicts": 0,
+    "errors": 0,
+    "sold": 500,
+    "duplicates": 0
+  },
+  {
+    "n": 500,
+    "pattern": "spread",
+    "round": 3,
+    "limit": 12,
+    "wait95": 4476,
+    "hold95": 83.62,
+    "lock95": 32.93,
+    "conflicts": 0,
+    "errors": 0,
+    "sold": 500,
+    "duplicates": 0
+  }
+]

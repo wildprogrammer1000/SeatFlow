@@ -24,6 +24,12 @@ const point = z.object({
 });
 const command = z.discriminatedUnion("action", [
   z.object({
+    action: z.literal("queue"),
+    id: str(),
+    showId: str(),
+    limit: z.number().int().min(0).max(500),
+  }),
+  z.object({
     action: z.literal("assign"),
     id: str(),
     showId: str(),
@@ -265,6 +271,19 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
         });
         return { id };
       }
+      if (c.action === "queue") {
+        const show = shows.find((s) => s.id === c.showId);
+        if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
+        const updated = await tx.showtime.update({
+          where: { id: c.showId },
+          data: {
+            queueLimit: c.limit,
+            queueEpoch: { increment: !c.limit || !show.queueLimit ? 1 : 0 },
+            revision: { increment: 1 },
+          },
+        });
+        return { id, revision: updated.revision };
+      }
       if (c.action === "pause") {
         const [changed] = await tx.showtime.updateManyAndReturn({
           where: { id: c.showId, performanceId: id },
@@ -310,7 +329,7 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
     { timeout: 30000 },
   );
   if (
-    c.action === "pause" &&
+    (c.action === "pause" || c.action === "queue") &&
     "revision" in result &&
     typeof result.revision === "number"
   )
