@@ -1,0 +1,31 @@
+{
+  "name": "web",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3200",
+    "build": "next build",
+    "start": "next start -p 3200",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "latest",
+    "date-fns": "latest",
+    "konva": "latest",
+    "lucide-react": "latest",
+    "next": "16",
+    "qrcode.react": "^4.2.0",
+    "react": "19",
+    "react-dom": "19",
+    "react-konva": "19",
+    "socket.io-client": "latest",
+    "zod": "latest",
+    "zustand": "latest"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4",
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "postcss": "latest",
+    "tailwindcss": "4"
+  }
+}

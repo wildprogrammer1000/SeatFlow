@@ -1,0 +1,361 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ConflictException,
+  ForbiddenException,
+  Get,
+  Headers,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Res,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Prisma, PrismaClient, type Role } from "@prisma/client";
+import { randomUUID, createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import {checkout,receipt,bookings} from "./orders";
+import {
+  acquire,
+  expireDue,
+  inspectHold,
+  mine,
+  withShow,
+} from "./holds";
+import { hashPassword, verifyPassword } from "./password";
+export const db = new PrismaClient();
+const digest = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
+const usernameSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9_]{3,24}$/)
+  .toLowerCase();
+const usernameHint = "아이디는 영문, 숫자, 밑줄(_)로 3~24자까지 입력하세요.";
+const publicUser = { id: true, name: true, username: true, role: true };
+type ResponseHeaders = { setHeader(name: string, value: string): void };
+function setCookie(res: ResponseHeaders, value: string) {
+  res.setHeader(
+    "Set-Cookie",
+    `sf_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${value ? 28800 : 0}${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`,
+  );
+}
+function sessionId(cookie = "") {
+  return digest(
+    cookie.match(/(?:^|;\s*)sf_session=([a-f0-9]{64})(?:;|$)/)?.[1] ?? "",
+  );
+}
+async function authorize(cookie: string, role?: Role) {
+  const session = await db.session.findUnique({
+    where: { digest: sessionId(cookie) },
+    select: { expiresAt: true, user: { select: publicUser } },
+  });
+  if (!session || session.expiresAt <= new Date())
+    throw new UnauthorizedException("로그인이 필요합니다.");
+  if (role && session.user.role !== role)
+    throw new ForbiddenException("권한이 없습니다.");
+  return session.user;
+}
+const summary = {
+  layout: { select: { venue: { select: { name: true } } } },
+  seats: { select: { price: true, status: true } },
+};
+type Show = {
+  id: string;
+  startsAt: Date;
+  opensAt: Date;
+  layout: { venue: { name: string } };
+  seats: { price: number; status: string }[];
+};
+function describe(show: Show, now: Date) {
+  const remaining = show.seats.filter((s) => s.status === "AVAILABLE").length;
+  return {
+    id: show.id,
+    venue: show.layout.venue.name,
+    startsAt: show.startsAt,
+    opensAt: show.opensAt,
+    remaining,
+    total: show.seats.length,
+    minPrice: show.seats.length
+      ? show.seats.reduce((min, s) => Math.min(min, s.price), Infinity)
+      : null,
+    status:
+      now >= show.startsAt
+        ? "CLOSED"
+        : now < show.opensAt
+          ? "UPCOMING"
+          : remaining || show.seats.some((s) => s.status === "HELD")
+            ? "OPEN"
+            : "SOLD_OUT",
+  };
+}
+async function startSession(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  cookie: string,
+) {
+  const token = randomBytes(32).toString("hex");
+  await tx.session.deleteMany({
+    where: {
+      OR: [{ digest: sessionId(cookie) }, { expiresAt: { lte: new Date() } }],
+    },
+  });
+  await tx.session.create({
+    data: {
+      digest: digest(token),
+      userId,
+      expiresAt: new Date(Date.now() + 28800000),
+    },
+  });
+  return token;
+}
+@Controller()
+export class CatalogController {
+  @Post("auth/check-username")
+  @HttpCode(200)
+  async checkUsername(@Body() body: unknown) {
+    const input = z.object({ username: usernameSchema }).safeParse(body);
+    if (!input.success) throw new BadRequestException(usernameHint);
+    const { username } = input.data;
+    const existing = await db.user.findUnique({
+      where: { username },
+      select: { id: true },
+    });
+    return { username, available: !existing };
+  }
+  @Post("auth/signup")
+  async signup(
+    @Body() body: unknown,
+    @Headers("cookie") cookie: string,
+    @Res({ passthrough: true }) res: ResponseHeaders,
+  ) {
+    const input = z
+      .object({
+        username: usernameSchema,
+        password: z
+          .string()
+          .min(8)
+          .max(128)
+          .refine((value) => value.trim().length > 0),
+        name: z.string().trim().min(1).max(30),
+      })
+      .safeParse(body);
+    if (!input.success)
+      throw new BadRequestException(
+        input.error.issues[0]?.path[0] === "username"
+          ? usernameHint
+          : "이름(1~30자)과 비밀번호(8~128자)를 확인하세요.",
+      );
+    const { username, name, password } = input.data;
+    const passwordHash = await hashPassword(password);
+    const { profile, token } = await db
+      .$transaction(async (tx) => {
+        const profile = await tx.user.create({
+          data: {
+            id: randomUUID(),
+            username,
+            name,
+            passwordHash,
+            role: "AUDIENCE",
+          },
+          select: publicUser,
+        });
+        return { profile, token: await startSession(tx, profile.id, cookie) };
+      })
+      .catch((error) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        )
+          throw new ConflictException("이미 사용 중인 아이디입니다.");
+        throw error;
+      });
+    setCookie(res, token);
+    return profile;
+  }
+  @Post("auth/login")
+  @HttpCode(200)
+  async login(
+    @Body() body: unknown,
+    @Headers("cookie") cookie: string,
+    @Res({ passthrough: true }) res: ResponseHeaders,
+  ) {
+    const input = z
+      .object({
+        username: usernameSchema,
+        password: z.string().min(1).max(128),
+      })
+      .safeParse(body);
+    if (!input.success)
+      throw new BadRequestException("아이디와 비밀번호를 확인하세요.");
+    const user = await db.user.findUnique({
+      where: { username: input.data.username },
+      select: { ...publicUser, passwordHash: true },
+    });
+    if (
+      !user ||
+      !(await verifyPassword(input.data.password, user.passwordHash))
+    )
+      throw new UnauthorizedException("아이디 또는 비밀번호가 맞지 않습니다.");
+    setCookie(
+      res,
+      await db.$transaction((tx) => startSession(tx, user.id, cookie)),
+    );
+    const { passwordHash, ...profile } = user;
+    return profile;
+  }
+  @Post("auth/logout")
+  @HttpCode(200)
+  async logout(
+    @Headers("cookie") cookie: string,
+    @Res({ passthrough: true }) res: ResponseHeaders,
+  ) {
+    await db.session.deleteMany({ where: { digest: sessionId(cookie) } });
+    setCookie(res, "");
+    return { ok: true };
+  }
+  @Get("auth/me") me(@Headers("cookie") cookie: string) {
+    return authorize(cookie);
+  }
+  @Get("admin/performances") async admin(@Headers("cookie") cookie: string) {
+    const user = await authorize(cookie, "ORGANIZER");
+    return db.performance.findMany({
+      where: { organizerId: user.id },
+      select: { id: true, title: true },
+    });
+  }
+  @Get("staff/showtimes") async assigned(@Headers("cookie") cookie: string) {
+    const user = await authorize(cookie, "STAFF");
+    return db.showtime.findMany({
+      where: { staff: { some: { id: user.id } } },
+      select: { id: true, startsAt: true },
+    });
+  }
+  @Get("performances") async list(@Query() query: unknown) {
+    const input = z
+      .object({
+        q: z.string().trim().max(80).default(""),
+        date: z.iso.date().optional(),
+      })
+      .safeParse(query);
+    if (!input.success)
+      throw new BadRequestException("검색어 또는 날짜를 확인하세요.");
+    const { q, date } = input.data;
+    const start = date ? new Date(date + "T00:00:00+09:00") : null;
+    const now = new Date();
+    const where = {
+      startsAt: start
+        ? { gte: start, lt: new Date(start.getTime() + 86400000) }
+        : { gt: now },
+    };
+    await expireDue(db);
+    const results = await db.performance.findMany({
+      where: {
+        shows: { some: where },
+        OR: [
+          { title: { contains: q, mode: "insensitive" } },
+          { genre: { contains: q, mode: "insensitive" } },
+        ],
+      },
+      include: {
+        shows: { where, include: summary, orderBy: { startsAt: "asc" } },
+      },
+    });
+    return results
+      .map(({ organizerId, shows, ...item }) => ({
+        ...item,
+        shows: shows.map((s) => describe(s, now)),
+      }))
+      .sort(
+        (a, b) =>
+          a.shows[0]!.startsAt.getTime() - b.shows[0]!.startsAt.getTime(),
+      );
+  }
+  @Get("performances/:id") async detail(@Param("id") id: string) {
+    await expireDue(db);
+    const item = await db.performance.findUnique({
+      where: { id },
+      include: { shows: { include: summary, orderBy: { startsAt: "asc" } } },
+    });
+    if (!item) throw new NotFoundException("공연을 찾을 수 없습니다.");
+    const { organizerId, shows, ...info } = item;
+    const now = new Date();
+    return { ...info, shows: shows.map((s) => describe(s, now)) };
+  }
+  @Get("tickets")
+  async tickets(@Headers("cookie") cookie: string) {
+    const { id: userId } = await authorize(cookie, "AUDIENCE");
+    return bookings(db,userId,true);
+  }
+  @Get("orders")
+  async history(@Headers("cookie") cookie:string){
+    return bookings(db,(await authorize(cookie,"AUDIENCE")).id,false);
+  }
+  @Post("holds/:id/checkout")
+  @HttpCode(200)
+  async pay(
+    @Param("id") id: string,
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    return checkout(db, id, (await authorize(cookie, "AUDIENCE")).id, body);
+  }
+  @Get("showtimes/:id/seats") async seats(
+    @Query("booking") booking: string | undefined,
+    @Param("id") id: string,
+    @Headers("cookie") cookie: string,
+  ) {
+    const user = await authorize(cookie, "AUDIENCE");
+    return withShow(db, id, async (tx, serverNow) => {
+      const result=await receipt(tx,user.id,id,typeof booking==="string"?booking:undefined);
+      const show = await tx.showtime.findUnique({
+        where: { id },
+        include: {
+          ...summary,
+          seats: {
+            include: { seat: true },
+            orderBy: [{ seat: { row: "asc" } }, { seat: { col: "asc" } }],
+          },
+        },
+      });
+      if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
+      return {
+        ...describe(show, serverNow),
+        serverNow,
+        hold: await mine(tx, id, user.id),
+        receipt:result,
+        performanceId: show.performanceId,
+        seats: show.seats.map(({ id, seat, price, status }) => ({
+          id,
+          label: seat.label,
+          grade: seat.grade,
+          row: seat.row,
+          col: seat.col,
+          price,
+          status,
+        })),
+      };
+    });
+  }
+  @Post("showtimes/:id/holds")
+  async hold(
+    @Param("id") id: string,
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    return acquire(db, id, (await authorize(cookie, "AUDIENCE")).id, body);
+  }
+  @Post("holds/:id/release")
+  @HttpCode(200)
+  async release(@Param("id") id: string, @Headers("cookie") cookie: string) {
+    return inspectHold(db, id, (await authorize(cookie, "AUDIENCE")).id, true);
+  }
+  @Post("holds/:id/confirm")
+  @HttpCode(200)
+  async confirm(@Param("id") id: string, @Headers("cookie") cookie: string) {
+    return inspectHold(db, id, (await authorize(cookie, "AUDIENCE")).id, false);
+  }
+}

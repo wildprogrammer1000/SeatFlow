@@ -1,0 +1,196 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model DemoSeat {
+  id        String    @id
+  heldUntil DateTime?
+
+  @@map("Seat")
+}
+
+enum Role {
+  AUDIENCE
+  ORGANIZER
+  STAFF
+}
+
+enum Inventory {
+  AVAILABLE
+  HELD
+  SOLD
+}
+
+enum HoldStatus {
+  ACTIVE
+  EXPIRED
+  RELEASED
+  CONVERTED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUND_PENDING
+  CANCELED
+}
+
+model User {
+  id           String        @id
+  username     String        @unique
+  name         String
+  passwordHash String
+  role         Role          @default(AUDIENCE)
+  sessions     Session[]
+  holds        Hold[]
+  performances Performance[]
+  assignments  Showtime[]    @relation("AssignedStaff")
+}
+
+model Session {
+  digest    String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model Venue {
+  id      String          @id
+  name    String
+  layouts LayoutVersion[]
+}
+
+model LayoutVersion {
+  id          String     @id
+  venueId     String
+  venue       Venue      @relation(fields: [venueId], references: [id])
+  version     Int
+  publishedAt DateTime?
+  seats       Seat[]
+  shows       Showtime[]
+
+  @@unique([venueId, version])
+}
+
+model Seat {
+  id        String        @id
+  layoutId  String
+  layout    LayoutVersion @relation(fields: [layoutId], references: [id])
+  label     String
+  grade     String
+  row       Int
+  col       Int
+  inventory ShowSeat[]
+
+  @@unique([layoutId, label])
+  @@unique([layoutId, row, col])
+  @@unique([id, layoutId])
+  @@map("LayoutSeat")
+}
+
+model Performance {
+  id          String     @id
+  title       String
+  genre       String
+  description String
+  minutes     Int
+  organizerId String
+  organizer   User       @relation(fields: [organizerId], references: [id])
+  shows       Showtime[]
+
+  @@index([organizerId])
+}
+
+model Showtime {
+  id            String        @id
+  performanceId String
+  performance   Performance   @relation(fields: [performanceId], references: [id])
+  layoutId      String
+  layout        LayoutVersion @relation(fields: [layoutId], references: [id])
+  startsAt      DateTime
+  opensAt       DateTime
+  staff         User[]        @relation("AssignedStaff")
+  seats         ShowSeat[]
+  holds         Hold[]
+
+  @@unique([id, layoutId])
+  @@index([performanceId, startsAt])
+  @@index([startsAt])
+}
+
+model ShowSeat {
+  id         String      @id
+  showtimeId String
+  layoutId   String
+  seatId     String
+  showtime   Showtime    @relation(fields: [showtimeId, layoutId], references: [id, layoutId])
+  seat       Seat        @relation(fields: [seatId, layoutId], references: [id, layoutId])
+  price      Int
+  status     Inventory   @default(AVAILABLE)
+  holds      HoldItem[]
+  orders     OrderItem[]
+
+  @@unique([showtimeId, seatId])
+  @@index([showtimeId, status])
+}
+
+model Hold {
+  id         String     @id @default(cuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id])
+  showtimeId String
+  showtime   Showtime   @relation(fields: [showtimeId], references: [id])
+  expiresAt  DateTime
+  status     HoldStatus @default(ACTIVE)
+  items      HoldItem[]
+  order      Order?
+
+  @@index([userId, showtimeId, status])
+  @@index([status, expiresAt])
+}
+
+model HoldItem {
+  holdId     String
+  hold       Hold     @relation(fields: [holdId], references: [id])
+  showSeatId String
+  showSeat   ShowSeat @relation(fields: [showSeatId], references: [id])
+
+  @@id([holdId, showSeatId])
+}
+
+model Order {
+  createdAt     DateTime?   @default(now())
+  resolvedAt    DateTime?
+  checkBy       DateTime?
+  resultAt      DateTime?
+  scenario      String      @default("APPROVE")
+  paymentMethod String      @default("CARD")
+  id            String      @id @default(cuid())
+  holdId        String      @unique
+  hold          Hold        @relation(fields: [holdId], references: [id])
+  requestKey    String      @unique
+  status        OrderStatus @default(PENDING)
+  amount        Int
+  items         OrderItem[]
+
+  @@index([status, resultAt])
+}
+
+model OrderItem {
+  ticketId   String?  @unique
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id])
+  showSeatId String
+  showSeat   ShowSeat @relation(fields: [showSeatId], references: [id])
+  price      Int
+
+  @@id([orderId, showSeatId])
+}

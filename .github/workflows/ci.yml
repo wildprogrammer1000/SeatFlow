@@ -1,0 +1,39 @@
+name: SeatFlow CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - uses: pnpm/action-setup@v4
+      - run: cp apps/api/.env.example apps/api/.env
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm infra:up
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Verify desktop and mobile journeys
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+          pnpm --filter api start &
+          api_pid=$!
+          pnpm --filter web start &
+          web_pid=$!
+          trap 'kill "$web_pid" "$api_pid" || true' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3200/journey -o /dev/null
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4200/health
+          node tests/seo.mjs
+          node tests/journey.browser.mjs
+          SIGNUP_E2E=1 node tests/catalog.browser.mjs
+          pnpm test:holds
+      - if: always()
+        run: pnpm infra:down
