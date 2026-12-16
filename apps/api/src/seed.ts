@@ -58,7 +58,11 @@ export async function seedCatalog(db: PrismaClient) {
           role,
           name: ["김하늘", "이바다", "공연 기획자", "입장 담당자"][i]!,
           username: id,
-          passwordHash: await hashPassword("seatflow-demo"),
+          passwordHash: await hashPassword(
+            i >= 2 && process.env.COOKIE_SECURE === "true"
+              ? crypto.randomUUID()
+              : "seatflow-demo",
+          ),
         };
       },
     ),

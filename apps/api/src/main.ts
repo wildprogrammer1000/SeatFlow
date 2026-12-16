@@ -35,14 +35,14 @@ class AppModule {}
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const port = Number(process.env.PORT);
-  app.enableCors({
+  if (!process.env.SAME_ORIGIN_ONLY) app.enableCors({
     origin: [
       "http://127.0.0.1:" + (port - 1000),
       "http://localhost:" + (port - 1000),
     ],
   });
   await seedSeats(db);
-  await app.listen(port, "127.0.0.1");
+  await app.listen(port, process.env.BIND_HOST || "127.0.0.1");
   const run=async()=>{
     try{await reconcile(db)}catch(error){console.error("결제 조회 실패",error)}
     finally{setTimeout(run,1000).unref()}

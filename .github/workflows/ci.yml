@@ -1,5 +1,9 @@
 name: SeatFlow CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -37,3 +41,48 @@ jobs:
           pnpm test:holds
       - if: always()
         run: pnpm infra:down
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish immutable images
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for target in api web; do
+            image="ghcr.io/wildprogrammer1000/seatflow-$target:$GITHUB_SHA"
+            docker build --provenance=false --target "$target" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image" .
+            docker push "$image" || { sleep 5; docker push "$image"; }
+          done
+
+  deploy:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    concurrency: seatflow-production
+    permissions:
+      contents: read
+    steps:
+      - name: Check latest main revision
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Deploy verified revision over restricted SSH
+        if: steps.head.outputs.sha == github.sha
+        env:
+          KEY: ${{ secrets.SEATFLOW_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SEATFLOW_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/hosts"
+          ssh -nT -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/hosts" -i "$RUNNER_TEMP/key" \
+            ubuntu@seatflow.seungjuh.com "$GITHUB_SHA"
+          curl -fsS https://seatflow.seungjuh.com/api/health | grep -q PONG

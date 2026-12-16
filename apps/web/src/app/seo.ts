@@ -8,10 +8,15 @@ export const eventUrl = (id: string) =>
 
 async function load<T>(path: string): Promise<T | undefined> {
   try {
-    const response = await fetch("http://127.0.0.1:4200/performances" + path, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2500),
-    });
+    const response = await fetch(
+      (process.env.API_ORIGIN || "http://127.0.0.1:4200") +
+        "/performances" +
+        path,
+      {
+        cache: "no-store",
+        signal: AbortSignal.timeout(2500),
+      },
+    );
     if (!response.ok) return undefined;
     return (await response.json()) as T;
   } catch {
