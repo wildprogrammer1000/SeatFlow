@@ -1,4 +1,5 @@
 "use client";
+import { faceStage, overlaps, turn } from "./seatGeometry";
 import { useToast } from "../Toast";
 import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
@@ -39,6 +40,11 @@ export default function Editor({
     [price, setPrice] = useState(60000),
     [aisle, setAisle] = useState(0),
     [label, setLabel] = useState("");
+  const [direction, setDirection] = useState("front");
+  const [angle, setAngle] = useState("0");
+  const validAngle =
+    direction !== "manual" ||
+    (angle !== "" && Number.isInteger(+angle) && Math.abs(+angle) <= 180);
   const toast = useToast();
   const dismissUndo = useRef<(() => void) | null>(null);
   function clearUndoToast() {
@@ -65,10 +71,18 @@ export default function Editor({
       toast("좌석이 편집 범위를 벗어납니다.", "warning");
       return;
     }
+    if (overlaps(next)) {
+      toast("좌석이 겹쳐 원래 위치로 되돌렸습니다.", "warning");
+      return false;
+    }
     clearUndoToast();
     setUndo([...undo.slice(-19), plan]);
     setPlan(next);
     return true;
+  }
+  function angles(points: Point[]) {
+    if (direction === "stage") return faceStage(points);
+    return () => (direction === "front" ? 0 : Number(angle));
   }
   function generate() {
     const y = 1 + Math.max(-1, ...plan.map((p) => p.y + 1));
@@ -85,7 +99,9 @@ export default function Editor({
         blocked: false,
       };
     });
-    if (!commit([...plan, ...points])) return;
+    const facing = angles([...plan, ...points]);
+    if (!commit([...plan, ...points.map((p) => ({ ...p, angle: facing(p) }))]))
+      return;
     toast(points.length + "개 좌석이 생성되었습니다.");
     setChosen([]);
   }
@@ -93,9 +109,16 @@ export default function Editor({
   const x = Math.min(...group.map((p) => p.x)),
     y = Math.min(...group.map((p) => p.y)),
     maxY = Math.max(...group.map((p) => p.y));
+  const byZone = new Map<string, number[]>();
+  plan.forEach((p, i) => {
+    if (!byZone.has(p.zone)) byZone.set(p.zone, []);
+    byZone.get(p.zone)!.push(i);
+  });
   function transform(fn: (p: Point, index: number) => Partial<Point>) {
     let n = 0;
-    commit(plan.map((p, i) => (selected.has(i) ? { ...p, ...fn(p, n++) } : p)));
+    return commit(
+      plan.map((p, i) => (selected.has(i) ? { ...p, ...fn(p, n++) } : p)),
+    );
   }
   function save(publish: boolean) {
     clearUndoToast();
@@ -192,8 +215,46 @@ export default function Editor({
           </label>
           {numeric("가격 (원)", price, setPrice, 0, 100000000)}
         </div>
+        <fieldset disabled={preview} className="facing">
+          <legend>좌석 방향</legend>
+          <select
+            aria-label="좌석 방향"
+            value={direction}
+            onChange={(e) => setDirection(e.target.value)}
+          >
+            <option value="front">정면 · 0°</option>
+            <option value="stage">무대 중앙을 향해</option>
+            <option value="manual">각도 직접 입력</option>
+          </select>
+          {direction === "manual" && (
+            <label>
+              각도 (°) · −180 ~ 180
+              <input
+                type="number"
+                min="-180"
+                max="180"
+                step="1"
+                value={angle}
+                onChange={(e) => setAngle(e.target.value)}
+              />
+            </label>
+          )}
+          <p>새 좌석에 적용됩니다. 양수는 시계 방향입니다.</p>
+          <button
+            disabled={!group.length || !validAngle}
+            onClick={() => {
+              const facing = angles(plan);
+              transform((p) => ({ angle: facing(p) }));
+            }}
+          >
+            선택 좌석에 방향 적용
+          </button>
+        </fieldset>
         <button
+          className="solid createBlock"
           disabled={
+            preview ||
+            !validAngle ||
             !zone ||
             !grade ||
             !rows ||
@@ -229,7 +290,11 @@ export default function Editor({
           ))}
           <button
             onClick={() =>
-              transform((p) => ({ x: x + maxY - p.y, y: y + p.x - x }))
+              transform((p) => ({
+                x: x + maxY - p.y,
+                y: y + p.x - x,
+                angle: turn((p.angle ?? 0) + 90),
+              }))
             }
           >
             90° 회전
@@ -319,12 +384,43 @@ export default function Editor({
             {preview ? "편집으로" : "관객 미리보기"}
           </button>
         </div>
+        {!preview && plan.length > 0 && (
+          <div className="zoneBar" role="group" aria-label="구역별 일괄 선택">
+            <strong>구역 선택</strong>
+            {Array.from(byZone, ([name, indices]) => {
+              const all = indices.every((i) => selected.has(i));
+              return (
+                <button
+                  key={name}
+                  aria-pressed={all}
+                  onClick={() => {
+                    if (all)
+                      setChosen(chosen.filter((i) => plan[i]!.zone !== name));
+                    else setChosen([...new Set([...chosen, ...indices])]);
+                  }}
+                >
+                  {name}구역 · {indices.length}석
+                </button>
+              );
+            })}
+            <span aria-live="polite">{chosen.length}석 선택</span>
+          </div>
+        )}
         <div className="stageBar">STAGE</div>
         {plan.length ? (
           <PlanMap
             key={id + ":" + plan.length + ":" + preview}
             plan={plan}
             chosen={chosen}
+            edit={
+              preview
+                ? undefined
+                : {
+                    selectMany: setChosen,
+                    move: (dx, dy) =>
+                      transform((p) => ({ x: p.x + dx, y: p.y + dy })),
+                  }
+            }
             select={(i) =>
               setChosen(
                 selected.has(i)

@@ -6,6 +6,7 @@ import "./plan.css";
 export type Point = {
   x: number;
   y: number;
+  angle?: number;
   zone: string;
   grade: string;
   price: number;
@@ -19,18 +20,31 @@ type Availability = {
   status: string;
 };
 type XY = { x: number; y: number };
+type Gesture = {
+  mode: "pan" | "box" | "move";
+  start: XY;
+  additive: boolean;
+  dragged: boolean;
+  button: number;
+};
+type Overlay = { mode: "box" | "move"; start: XY; end: XY };
 const origin = { x: 0, y: 0, zoom: 1 };
 export default function PlanMap({
   plan,
   chosen,
   select,
   inventory,
+  edit,
   disabled = false,
 }: {
   plan: Point[];
   chosen: number[];
   select: (i: number) => void;
   inventory?: Availability[];
+  edit?: {
+    selectMany: (indices: number[]) => void;
+    move: (dx: number, dy: number) => void;
+  };
   disabled?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -41,7 +55,10 @@ export default function PlanMap({
     [page, setPage] = useState(0);
   const [list, setList] = useState(false);
   const pointers = useRef(new Map<number, XY>()),
-    start = useRef<XY | null>(null);
+    gesture = useRef<Gesture | null>(null);
+  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  // Freeze the editor framing across moves, especially when moving an entire block.
+  const [frame, setFrame] = useState(plan);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setWidth(entry!.contentRect.width),
@@ -63,8 +80,9 @@ export default function PlanMap({
     [plan, zone],
   );
   const selected = new Set(chosen);
-  const xs = points.map((p) => p.x),
-    ys = points.map((p) => p.y);
+  const bounds = edit ? frame.filter((p) => !zone || p.zone === zone) : points;
+  const xs = bounds.map((p) => p.x),
+    ys = bounds.map((p) => p.y);
   const left = Math.min(...xs),
     top = Math.min(...ys),
     cols = Math.max(...xs) - left + 1,
@@ -101,6 +119,26 @@ export default function PlanMap({
           : unavailable(p)
             ? "선택 불가"
             : "선택 가능";
+  const hit = ({ x, y }: XY) => {
+    const col = Math.floor((x - ox) / unit),
+      row = Math.floor((y - oy) / unit);
+    return points.find((p) => p.x === col && p.y === row);
+  };
+  const delta = (start: XY, end: XY) => ({
+    x: Math.round((end.x - start.x) / unit),
+    y: Math.round((end.y - start.y) / unit),
+  });
+  const shift =
+    overlay?.mode === "move" ? delta(overlay.start, overlay.end) : null;
+  const local = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+  const cancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    gesture.current = null;
+    setOverlay(null);
+  };
   const distance = () => {
     const [a, b] = [...pointers.current.values()];
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
@@ -113,6 +151,7 @@ export default function PlanMap({
           value={zone}
           onChange={(e) => {
             setZone(e.target.value);
+            setFrame(plan);
             setView(origin);
             setPage(0);
           }}
@@ -128,62 +167,111 @@ export default function PlanMap({
         <button onClick={() => zoom(1 / 1.4)} aria-label="축소">
           −
         </button>
-        <button onClick={() => setView(origin)}>원위치</button>
+        <button
+          onClick={() => {
+            setView(origin);
+            setFrame(plan);
+          }}
+        >
+          원위치
+        </button>
         <button aria-expanded={list} onClick={() => setList(!list)}>
           좌석 목록
         </button>
       </div>
       <div
         ref={host}
-        className="mapSurface"
+        className={
+          "mapSurface" +
+          (edit ? " editing" : "") +
+          (overlay?.mode === "move" ? " moving" : "")
+        }
         aria-hidden="true"
+        onContextMenu={(e) => {
+          if (edit) e.preventDefault();
+        }}
         onPointerDown={(e) => {
+          if (e.button !== 0 && !(edit && e.button === 2)) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          const pt = { x: e.clientX, y: e.clientY };
-          pointers.current.set(e.pointerId, pt);
-          start.current = pointers.current.size === 1 ? pt : null;
+          const start = local(e);
+          pointers.current.set(e.pointerId, start);
+          if (pointers.current.size > 1) {
+            gesture.current = null;
+            setOverlay(null);
+            return;
+          }
+          const seat = hit(start);
+          gesture.current = {
+            mode:
+              !edit || e.button === 2
+                ? "pan"
+                : seat && selected.has(seat.i)
+                  ? "move"
+                  : "box",
+            start,
+            button: e.button,
+            dragged: false,
+            additive: e.shiftKey || e.metaKey || e.ctrlKey,
+          };
         }}
         onPointerMove={(e) => {
           const prev = pointers.current.get(e.pointerId);
           if (!prev) return;
-          const d = distance(),
-            dx = e.clientX - prev.x,
-            dy = e.clientY - prev.y;
-          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          const end = local(e),
+            d = distance(),
+            g = gesture.current;
+          const dx = end.x - prev.x,
+            dy = end.y - prev.y;
           if (
-            start.current &&
-            Math.hypot(
-              e.clientX - start.current.x,
-              e.clientY - start.current.y,
-            ) < 5
+            g &&
+            !g.dragged &&
+            Math.hypot(end.x - g.start.x, end.y - g.start.y) < 5
           )
             return;
-          start.current = null;
-          const rect = e.currentTarget.getBoundingClientRect();
+          pointers.current.set(e.pointerId, end);
           const [a, b] = [...pointers.current.values()];
-          if (d && a && b)
+          if (d && a && b) {
             zoom(
               distance() / d,
-              (a.x + b.x - dx) / 2 - rect.left,
-              (a.y + b.y - dy) / 2 - rect.top,
+              (a.x + b.x - dx) / 2,
+              (a.y + b.y - dy) / 2,
               dx / 2,
               dy / 2,
             );
-          else zoom(1, 0, 0, dx, dy);
+          } else if (g) {
+            g.dragged = true;
+            if (g.mode === "pan") zoom(1, 0, 0, dx, dy);
+            else setOverlay({ mode: g.mode, start: g.start, end });
+          }
         }}
-        onPointerCancel={(e) => {
-          start.current = null;
-          pointers.current.delete(e.pointerId);
-        }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
         onPointerUp={(e) => {
-          pointers.current.delete(e.pointerId);
-          if (!start.current || disabled) return;
-          start.current = null;
-          const rect = e.currentTarget.getBoundingClientRect();
-          const x = Math.floor((e.clientX - rect.left - ox) / unit),
-            y = Math.floor((e.clientY - rect.top - oy) / unit);
-          const p = points.find((p) => p.x === x && p.y === y);
-          if (p && !unavailable(p)) select(p.i);
+          const g = gesture.current;
+          cancel(e);
+          if (!g || disabled || g.button !== 0) return;
+          const end = local(e);
+          if (!g.dragged) {
+            const p = hit(end);
+            if (p && !unavailable(p)) select(p.i);
+            else if (!p && !g.additive) edit?.selectMany([]);
+          } else if (edit && g.mode === "move") {
+            const { x, y } = delta(g.start, end);
+            if (x || y) edit.move(x, y);
+          } else if (edit && g.mode === "box") {
+            const minX = Math.floor((Math.min(g.start.x, end.x) - ox) / unit);
+            const maxX = Math.floor((Math.max(g.start.x, end.x) - ox) / unit);
+            const minY = Math.floor((Math.min(g.start.y, end.y) - oy) / unit);
+            const maxY = Math.floor((Math.max(g.start.y, end.y) - oy) / unit);
+            const indices = points
+              .filter(
+                (p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY,
+              )
+              .map((p) => p.i);
+            edit.selectMany(
+              g.additive ? [...new Set([...chosen, ...indices])] : indices,
+            );
+          }
         }}
       >
         <Stage width={width} height={height} listening={false}>
@@ -191,8 +279,9 @@ export default function PlanMap({
             <Shape
               sceneFunc={(ctx) => {
                 for (const p of points) {
-                  const x = ox + p.x * unit,
-                    y = oy + p.y * unit;
+                  const moving = shift && selected.has(p.i);
+                  const x = ox + (p.x + (moving ? shift.x : 0)) * unit,
+                    y = oy + (p.y + (moving ? shift.y : 0)) * unit;
                   if (x + unit < 0 || y + unit < 0 || x > width || y > height)
                     continue;
                   const on = selected.has(p.i),
@@ -206,12 +295,32 @@ export default function PlanMap({
                         : p.grade === "S"
                           ? "#bce7dd"
                           : "#c7d8fc";
+                  if (unit < 10) {
+                    ctx.fillRect(
+                      x + unit * 0.06,
+                      y + unit * 0.06,
+                      unit * 0.88,
+                      unit * 0.88,
+                    );
+                    continue;
+                  }
+                  // Rotate the chair, not its label. Keep the corners inside one cell.
+                  const angle = ((p.angle ?? 0) * Math.PI) / 180;
+                  const side =
+                    (unit * 0.9) /
+                    (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
+                  ctx.save();
+                  ctx.translate(x + unit / 2, y + unit / 2);
+                  ctx.rotate(angle);
+                  ctx.fillRect(-side / 2, -side / 2, side, side);
+                  ctx.fillStyle = on ? "#93efcf" : off ? "#9babab" : "#345851";
                   ctx.fillRect(
-                    x + unit * 0.06,
-                    y + unit * 0.06,
-                    unit * 0.88,
-                    unit * 0.88,
+                    -side * 0.36,
+                    side * 0.32,
+                    side * 0.72,
+                    side * 0.09,
                   );
+                  ctx.restore();
                   if (unit >= 17) {
                     ctx.fillStyle = on ? "white" : "#153638";
                     ctx.textAlign = "center";
@@ -219,10 +328,44 @@ export default function PlanMap({
                     const label = (on ? "✓" : off ? "×" : "") + p.label;
                     ctx.font =
                       "600 " +
-                      Math.min(15, unit * 0.32, (unit * 1.3) / label.length) +
+                      Math.min(15, side * 0.34, (side * 1.45) / label.length) +
                       "px sans-serif";
                     ctx.fillText(label, x + unit / 2, y + unit / 2);
                   }
+                }
+                if (shift) {
+                  // Check the full layout, including zones hidden by the filter.
+                  const fixed = new Set<string>();
+                  plan.forEach((p, i) => {
+                    if (!selected.has(i)) fixed.add(p.x + ":" + p.y);
+                  });
+                  ctx.strokeStyle = "#c33131";
+                  ctx.lineWidth = Math.min(3, unit / 4);
+                  for (const p of points) {
+                    if (!selected.has(p.i)) continue;
+                    const x = p.x + shift.x,
+                      y = p.y + shift.y;
+                    if (fixed.has(x + ":" + y))
+                      ctx.strokeRect(ox + x * unit, oy + y * unit, unit, unit);
+                  }
+                }
+                if (overlay?.mode === "box") {
+                  const { start, end } = overlay;
+                  ctx.fillStyle = "rgba(0,117,97,0.12)";
+                  ctx.fillRect(
+                    start.x,
+                    start.y,
+                    end.x - start.x,
+                    end.y - start.y,
+                  );
+                  ctx.strokeStyle = "#007561";
+                  ctx.lineWidth = 1.5;
+                  ctx.strokeRect(
+                    start.x,
+                    start.y,
+                    end.x - start.x,
+                    end.y - start.y,
+                  );
                 }
               }}
             />
@@ -230,7 +373,9 @@ export default function PlanMap({
         </Stage>
       </div>
       <p className="mapHint">
-        드래그로 이동 · 두 손가락으로 확대 · ✓ 선택 · × 선택 불가
+        {edit
+          ? "왼쪽 드래그로 범위 선택 · 선택 좌석 드래그로 이동 · 오른쪽 드래그로 화면 이동 · Shift로 추가 선택"
+          : "드래그로 이동 · 두 손가락으로 확대 · ✓ 선택 · × 선택 불가"}
       </p>
       {list && (
         <section aria-label="구역별 좌석 목록">
@@ -259,6 +404,7 @@ export default function PlanMap({
                 {p.zone} · {p.label} · {p.grade}석 ·{" "}
                 {(seats.get(p.label)?.price ?? p.price).toLocaleString()}원 ·{" "}
                 {state(p, p.i)}
+                {edit && " · " + (p.angle ?? 0) + "°"}
               </button>
             ))}
           </div>

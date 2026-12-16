@@ -68,6 +68,7 @@ const point = {
   blocked: false,
 };
 for (const other of [
+  { ...point, x: 1, label: "A2", angle: 181 },
   { ...point, x: 1 },
   { ...point, label: "A2" },
   { ...point, x: 1, label: "A2", price: 0 },
@@ -159,6 +160,71 @@ try {
   await page.goto(web);
   await page.getByRole("link", { name: "공연 관리" }).click();
   await click("좌석 편집기");
+  if (!film) {
+    await fill("공연장 이름", "편집 테스트");
+    await fill("행", "1");
+    await fill("열", "2");
+    await page.getByLabel("좌석 방향", { exact: true }).selectOption("stage");
+    await click("＋ 2석 생성");
+    await fill("구역명", "B");
+    await click("＋ 2석 생성");
+    await click("A구역 · 2석");
+    await click("B구역 · 2석");
+    await page.getByText("선택 편집 · 4석").waitFor();
+    await click("선택 해제");
+    const surface = page.locator(".mapSurface");
+    await surface.locator("canvas").first().waitFor();
+    await surface.evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    const rect = await surface.boundingBox();
+    const x = rect.x + rect.width / 2 - 31,
+      y = rect.y + rect.height / 2 - 62;
+    const drag = async (x, y, dx, dy, button = "left") => {
+      await page.mouse.move(x, y);
+      await page.mouse.down({ button });
+      await page.mouse.move(x + dx, y + dy, { steps: 6 });
+      await page.mouse.up({ button });
+    };
+    await drag(x, y, 62, 0, "right");
+    await page.getByText("선택 편집 · 0석").waitFor();
+    await drag(x + 62, y, 62, 0);
+    await page.getByText("선택 편집 · 2석").waitFor();
+    assert.equal(
+      await button("A구역 · 2석").getAttribute("aria-pressed"),
+      "true",
+    );
+    await drag(x + 62, y, 62, 0);
+    await drag(x + 124, y, 0, 124);
+    await stack.getByText("좌석이 겹쳐 원래 위치로 되돌렸습니다.").waitFor();
+    await page.getByLabel("좌석 방향", { exact: true }).selectOption("manual");
+    await page.getByLabel(/각도 \(°\)/).fill("-35");
+    await click("선택 좌석에 방향 적용");
+    await save("초안 저장");
+    const draft = (await studio()).layouts.find(
+      (l) => l.venue.name === "편집 테스트",
+    );
+    assert.deepEqual(
+      draft.plan.map(({ x, y, angle }) => [x, y, angle]),
+      [
+        [1, 0, -35],
+        [2, 0, -35],
+        [0, 2, 7],
+        [1, 2, -7],
+      ],
+    );
+    await page.reload();
+    await click("좌석 편집기");
+    await page.getByLabel("좌석도 불러오기").selectOption(draft.id);
+    await click("좌석 목록");
+    assert.match(
+      await page.locator(".pointList button").first().innerText(),
+      /-35°/,
+    );
+    await page.getByLabel("좌석도 불러오기").selectOption("");
+    await page.reload();
+    await click("좌석 편집기");
+  }
   await fill("공연장 이름", "한강 아트홀");
   await fill("통로 간격 (열)", "4");
   await click("＋ 40석 생성");

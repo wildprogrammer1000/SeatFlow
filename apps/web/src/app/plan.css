@@ -48,3 +48,11 @@
   max-height: 300px;
   overflow: auto;
 }
+.mapSurface.editing {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mapSurface.editing.moving {
+  cursor: move;
+}

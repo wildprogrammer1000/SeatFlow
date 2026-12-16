@@ -16,6 +16,7 @@ const coord = z.number().int().min(0).max(9999);
 const point = z.object({
   x: coord,
   y: coord,
+  angle: z.number().int().min(-180).max(180).default(0),
   zone: str(16),
   label: str(32),
   grade: str(12),
