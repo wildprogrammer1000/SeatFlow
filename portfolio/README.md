@@ -12,3 +12,4 @@
 | 실시간 동기화 | [HTTP 폴링 비교와 장애 재현](07-phase6.md) | [3개 화면 자동 검증](../tests/live.browser.mjs) |
 | 취소·환불·입장 | [QR 경합과 원장 대조](08-phase7.md) | [관객·담당자](phase7-entry.mp4) |
 | 대기열과 성능 | [최종 구조·ERD·부하 원본·복구 기록](09-phase8.md) | [대기부터 예매까지](phase8-queue.mp4) |
+| Phase 8.5 보안 | [체험 격리·인증·요청 제한·배포](10-phase8-5.md) | [응답 헤더 검증](../tests/seo.mjs) |

@@ -1,4 +1,7 @@
 import "./globals.css";
+
+// A cached page would reuse a previous request’s CSP nonce.
+export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { site } from "./seo";
 export const metadata: Metadata = {

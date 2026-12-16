@@ -8,6 +8,25 @@ async function read(path) {
   assert.equal(res.status, 200, path);
   return res.text();
 }
+async function verifyPolicy(path) {
+  const res = await fetch(base + path);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-frame-options"), "DENY");
+  assert.equal(res.headers.get("x-powered-by"), null);
+  assert.match(res.headers.get("permissions-policy"), /camera=\(self\)/);
+  const policy = res.headers.get("content-security-policy");
+  assert.match(policy, /frame-ancestors 'none'/);
+  const script = policy
+    .split(";")
+    .find((part) => part.trim().startsWith("script-src"));
+  assert(!script.includes("unsafe-inline"));
+  const nonce = script.match(/'nonce-([^']+)'/)[1];
+  const html = await res.text();
+  assert(html.includes('nonce="' + nonce + '"'));
+  return nonce;
+}
+assert.notEqual(await verifyPolicy("/"), await verifyPolicy("/"));
+await verifyPolicy("/journey");
 const home = await read("/");
 assert.match(home, /<title>[^<]*SeatFlow<\/title>/);
 assert.match(home, /<meta name="robots" content="index, follow"/);

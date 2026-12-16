@@ -26,7 +26,7 @@ RUN pnpm --filter web build
 
 FROM node:22-bookworm-slim AS web
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3200
+ENV NODE_ENV=production STANDALONE=1 NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3200
 COPY --from=frontend --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=frontend /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=frontend /app/apps/web/public ./apps/web/public
