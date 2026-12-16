@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { db, CatalogController } from "./catalog";
-import {reconcile} from "./orders";
+import { reconcile } from "./orders";
 import { seedSeats } from "./seed";
 import Redis from "ioredis";
 const redis = new Redis(process.env.REDIS_URL!);
@@ -43,9 +43,14 @@ async function bootstrap() {
   });
   await seedSeats(db);
   await app.listen(port, process.env.BIND_HOST || "127.0.0.1");
-  const run=async()=>{
-    try{await reconcile(db)}catch(error){console.error("결제 조회 실패",error)}
-    finally{setTimeout(run,1000).unref()}
+  const run = async () => {
+    try {
+      await reconcile(db);
+    } catch (error) {
+      console.error("결제 조회 실패", error);
+    } finally {
+      setTimeout(run, 1000).unref();
+    }
   };
   void run();
   process.send?.({ url: await app.getUrl() });

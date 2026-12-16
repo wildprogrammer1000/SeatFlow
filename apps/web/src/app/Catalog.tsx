@@ -435,36 +435,29 @@ function Tickets({ userId, history }: { userId: string; history: boolean }) {
           step: "seats",
           booking: t.booking,
         });
-        const info = (
-          <div>
-            <strong>{t.performance.title}</strong>{" "}
-            <span className={"orderState " + t.status}>{status(t)}</span>
-            <p>
-              {date(t.startsAt).slice(0, 4)}년 {when(t.startsAt)} ·{" "}
-              {t.labels.join(", ")} ({t.count}매) ·{" "}
-              {t.status !== "PAID" && "요청 금액 "}
-              {won(t.amount)}
-            </p>
-            {history && (
-              <p>
-                {t.createdAt && "주문일 " + date(t.createdAt) + " · "}
-                {t.paymentMethod === "CARD" ? "신용카드" : "간편결제"}
-              </p>
-            )}
-            <p>
-              {t.status === "PAID" ? "예매" : "주문"} 번호 {t.id}
-            </p>
-          </div>
-        );
-        return t.status === "PAID" ? (
+        return (
           <Link className="showrow ticketRow" key={t.id} href={"/?" + params}>
-            {info}
+            <div>
+              <strong>{t.performance.title}</strong>{" "}
+              <span className={"orderState " + t.status}>{status(t)}</span>
+              <p>
+                {date(t.startsAt).slice(0, 4)}년 {when(t.startsAt)} ·{" "}
+                {t.labels.join(", ")} ({t.count}매) ·{" "}
+                {t.status !== "PAID" && "요청 금액 "}
+                {won(t.amount)}
+              </p>
+              {history && (
+                <p>
+                  {t.createdAt && "주문일 " + date(t.createdAt) + " · "}
+                  {t.paymentMethod === "CARD" ? "신용카드" : "간편결제"}
+                </p>
+              )}
+              <p>
+                {t.status === "PAID" ? "예매" : "주문"} 번호 {t.id}
+              </p>
+            </div>
             <ArrowUpRight />
           </Link>
-        ) : (
-          <div className="showrow ticketRow" key={t.id}>
-            {info}
-          </div>
         );
       })}
     </>
@@ -702,6 +695,7 @@ function Catalog({ events, event }: Initial) {
               <SeatPicker
                 key={me.data.id + ":" + active.id}
                 userId={me.data.id}
+                endsAt={Date.parse(active.startsAt) + item.minutes * 60000}
                 showId={active.id}
                 remaining={active.remaining}
                 booking={params.get("booking")}

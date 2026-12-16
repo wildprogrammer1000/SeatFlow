@@ -132,7 +132,12 @@ export async function acquire(
   return withShow(db, showtimeId, async (tx, now, show) => {
     if (now < show.opensAt || now >= show.startsAt)
       throw new ConflictException("판매 중인 회차가 아닙니다.");
-    if(await tx.order.findFirst({where:{status:"PENDING",hold:{userId,showtimeId}},select:{id:true}}))
+    if (
+      await tx.order.findFirst({
+        where: { status: "PENDING", hold: { userId, showtimeId } },
+        select: { id: true },
+      })
+    )
       throw new ConflictException("진행 중인 결제 결과를 먼저 확인하세요.");
     const prior = await tx.hold.findUnique({ where: { id } });
     if (prior && prior.status !== "ACTIVE")
@@ -229,4 +234,3 @@ export async function inspectHold(
     );
   return result;
 }
-

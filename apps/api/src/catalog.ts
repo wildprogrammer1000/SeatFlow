@@ -17,14 +17,8 @@ import {
 import { Prisma, PrismaClient, type Role } from "@prisma/client";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import {checkout,receipt,bookings} from "./orders";
-import {
-  acquire,
-  expireDue,
-  inspectHold,
-  mine,
-  withShow,
-} from "./holds";
+import { checkout, receipt, bookings } from "./orders";
+import { acquire, expireDue, inspectHold, mine, withShow } from "./holds";
 import { hashPassword, verifyPassword } from "./password";
 export const db = new PrismaClient();
 const digest = (token: string) =>
@@ -367,11 +361,11 @@ export class CatalogController {
   @Get("tickets")
   async tickets(@Headers("cookie") cookie: string) {
     const { id: userId } = await authorize(cookie, "AUDIENCE");
-    return bookings(db,userId,true);
+    return bookings(db, userId, true);
   }
   @Get("orders")
-  async history(@Headers("cookie") cookie:string){
-    return bookings(db,(await authorize(cookie,"AUDIENCE")).id,false);
+  async history(@Headers("cookie") cookie: string) {
+    return bookings(db, (await authorize(cookie, "AUDIENCE")).id, false);
   }
   @Post("holds/:id/checkout")
   @HttpCode(200)
@@ -389,7 +383,12 @@ export class CatalogController {
   ) {
     const user = await authorize(cookie, "AUDIENCE");
     return withShow(db, id, async (tx, serverNow) => {
-      const result=await receipt(tx,user.id,id,typeof booking==="string"?booking:undefined);
+      const result = await receipt(
+        tx,
+        user.id,
+        id,
+        typeof booking === "string" ? booking : undefined,
+      );
       const show = await tx.showtime.findUnique({
         where: { id },
         include: {
@@ -405,7 +404,7 @@ export class CatalogController {
         ...describe(show, serverNow),
         serverNow,
         hold: await mine(tx, id, user.id),
-        receipt:result,
+        receipt: result,
         performanceId: show.performanceId,
         seats: show.seats.map(({ id, seat, price, status }) => ({
           id,

@@ -20,9 +20,13 @@ type Snapshot = {
   hold: Hold | null;
   receipt: {
     id: string;
+    holdId: string;
+    status: "PAID" | "PENDING" | "FAILED";
+    checkBy: string | null;
+    resolvedAt: string | null;
     paymentMethod: string;
     amount: number;
-    items: { showSeatId: string; ticketId: string; price: number }[];
+    items: { showSeatId: string; ticketId: string | null; price: number }[];
   } | null;
   seats: Seat[];
   remaining: number;
@@ -40,12 +44,14 @@ const states = {
 } as const;
 
 export default function SeatPicker({
+  endsAt,
   showId,
   booking,
   seatUrl,
   remaining,
   userId,
 }: {
+  endsAt: number;
   showId: string;
   booking: string | null;
   seatUrl: string;
@@ -59,6 +65,7 @@ export default function SeatPicker({
   const [picked, setPicked] = useState<string[]>([]);
   const [message, notify] = useState("");
   const [conflicts, setConflicts] = useState<string[]>([]);
+  const [scenario, setScenario] = useState("APPROVE");
   const [method, setMethod] = useState<"CARD" | "EASY">("CARD");
   const [now, setNow] = useState(0);
   const [away, setAway] = useState(false);
@@ -85,7 +92,10 @@ export default function SeatPicker({
       const anchor = (performance.now() + before) / 2;
       return { ...data, anchor };
     },
-    refetchInterval: (query) => (query.state.data?.receipt ? false : 3000),
+    refetchInterval: (query) => {
+      const order = query.state.data?.receipt;
+      return !order ? 3000 : order.status === "PENDING" ? 1000 : false;
+    },
     refetchOnWindowFocus: "always",
     gcTime: 0,
   });
@@ -138,7 +148,7 @@ export default function SeatPicker({
               requestId: (requestKey.current ??= crypto.randomUUID()),
             }
           : op === "checkout"
-            ? { method }
+            ? { method, scenario }
             : {};
       const res = await fetch(url, {
         method: "POST",
@@ -174,6 +184,9 @@ export default function SeatPicker({
   useEffect(() => {
     if (!data) return;
     if (data.receipt) {
+      if (booking !== data.receipt.holdId)
+        router.replace(seatUrl + "&booking=" + data.receipt.holdId);
+      notify("");
       sessionStorage.removeItem(marker);
       return;
     }
@@ -199,7 +212,7 @@ export default function SeatPicker({
     window.scrollTo(0, 0);
   }, [hold?.id, receipt?.id]);
   useEffect(() => {
-    if (!data || data.hold) return;
+    if (!data || data.hold || data.receipt) return;
     const taken = data.seats
       .filter((s) => picked.includes(s.id) && s.status !== "AVAILABLE")
       .map((s) => s.id);
@@ -252,47 +265,106 @@ export default function SeatPicker({
     setConflicts([]);
     notify("");
   }
-  if (receipt)
+  if (receipt) {
+    const pending = receipt.status === "PENDING";
+    const paid = receipt.status === "PAID";
+    const checking =
+      receipt.checkBy &&
+      Date.parse(data.serverNow) >= Date.parse(receipt.checkBy);
+    const ended = Date.parse(data.serverNow) >= endsAt;
     return (
       <section className="receipt">
-        <CheckCircle2 aria-hidden="true" />
-        <h2>예매가 완료되었습니다</h2>
+        {paid ? (
+          <CheckCircle2 aria-hidden="true" />
+        ) : pending ? (
+          <Timer aria-hidden="true" />
+        ) : null}
+        <h2 role="status">
+          {paid
+            ? ended
+              ? "공연 종료"
+              : "예매가 완료되었습니다"
+            : pending
+              ? checking
+                ? "결제 결과 재확인 중"
+                : "결제 확인 중"
+              : "결제가 승인되지 않았습니다"}
+        </h2>
         <p>
           모의 결제 ·{" "}
           {receipt.paymentMethod === "CARD" ? "신용카드" : "간편결제"} ·{" "}
+          {!paid && "요청 금액 "}
           {won(receipt.amount)}
+          {receipt.resolvedAt && (
+            <>
+              <br />
+              {new Date(receipt.resolvedAt).toLocaleString("ko-KR", {
+                timeZone: "Asia/Seoul",
+              })}
+            </>
+          )}
         </p>
         <div className="reference">
-          예매 번호 <strong>{receipt.id}</strong>
+          {paid ? "예매" : "주문"} 번호 <strong>{receipt.id}</strong>
         </div>
-        <p>입장 시 좌석별 QR 코드를 보여 주세요.</p>
+        {!paid ? (
+          <p>
+            {pending
+              ? "결과를 자동으로 확인합니다. 화면을 닫아도 예매 내역에서 확인할 수 있습니다."
+              : "청구된 금액은 없습니다. 좌석을 다시 선택해 주세요."}
+          </p>
+        ) : (
+          !ended && <p>입장 시 좌석별 QR 코드를 보여 주세요.</p>
+        )}
         {receipt.items.map((item) => {
           const seat = seats.find((s) => s.id === item.showSeatId)!;
           return (
-            <div className="pass" key={item.ticketId}>
+            <div className="pass" key={item.showSeatId}>
               <strong>
                 {seat.grade}석 · {seat.label}
               </strong>
               <span>{won(item.price)}</span>
-              <div className="admissionCode">
-                <QRCodeSVG
-                  value={item.ticketId}
-                  size={222}
-                  level="M"
-                  marginSize={4}
-                  role="img"
-                  aria-label={seat.label + " 입장용 QR 코드"}
-                />
-              </div>
-              <small>티켓 번호 {item.ticketId}</small>
+              {paid && !ended && item.ticketId && (
+                <div className="admissionCode">
+                  <QRCodeSVG
+                    value={item.ticketId}
+                    size={222}
+                    level="M"
+                    marginSize={4}
+                    role="img"
+                    aria-label={seat.label + " 입장용 QR 코드"}
+                  />
+                </div>
+              )}
+              {item.ticketId && <small>티켓 번호 {item.ticketId}</small>}
             </div>
           );
         })}
-        <Link className="primary" href="/?step=tickets">
-          내 티켓 보기
+        {pending ? (
+          <button
+            className="primary"
+            disabled={inventory.isFetching}
+            onClick={() => void refetch()}
+          >
+            결제 상태 다시 확인
+          </button>
+        ) : !paid ? (
+          <Link className="primary" replace href={seatUrl}>
+            좌석 다시 선택
+          </Link>
+        ) : (
+          !ended && (
+            <Link className="primary" href="/?step=tickets">
+              내 티켓 보기
+            </Link>
+          )
+        )}
+        <Link className="historyLink" href="/?step=history">
+          예매 내역 보기
         </Link>
       </section>
     );
+  }
   const summary = (
     <>
       {selected.map((s) => (
@@ -360,6 +432,17 @@ export default function SeatPicker({
                   간편결제
                 </label>
               </div>
+              <label className="mockChoice">
+                모의 결제 결과
+                <select
+                  value={scenario}
+                  onChange={(e) => setScenario(e.target.value)}
+                >
+                  <option value="APPROVE">즉시 승인</option>
+                  <option value="DECLINE">승인 거절</option>
+                  <option value="DELAY">지연 승인 (10초)</option>
+                </select>
+              </label>
             </fieldset>
             <p>모의 결제이며 실제로 청구되지 않습니다.</p>
             {message && <p role="alert">{message}</p>}

@@ -160,44 +160,88 @@ test("모의 결제는 소유자만 가능하며 중복 결제·응답 유실에
   expect((await reserve(other, ["A1"])).status).toBe(409);
 });
 
-test("거절된 주문은 이력에만 남고 좌석을 즉시 다시 판매할 수 있다",async()=>{
- const [me,other]=users as [string,string];
- const {hold}=await (await reserve(me,["B1","B2"])).json();
- const url="/holds/"+hold.id+"/checkout";
- const failed=await (await request(me,url,{method:"CARD",scenario:"DECLINE"})).json();
- expect(failed.status).toBe("FAILED");
- expect(failed.items.every((i:{ticketId:string|null})=>i.ticketId===null)).toBe(true);
- expect(await (await request(me,url,{method:"EASY"})).json()).toEqual(failed);
- expect((await (await request(me,"/orders")).json()).some((o:{id:string})=>o.id===failed.id)).toBe(true);
- expect((await (await request(me,"/tickets")).json()).some((o:{id:string})=>o.id===failed.id)).toBe(false);
- const next=await (await reserve(other,["B1","B2"])).json();
- expect(next.hold.seatIds).toHaveLength(2);
- await action(other,next.hold.id,"release");
+test("거절된 주문은 이력에만 남고 좌석을 즉시 다시 판매할 수 있다", async () => {
+  const [me, other] = users as [string, string];
+  const { hold } = await (await reserve(me, ["B1", "B2"])).json();
+  const url = "/holds/" + hold.id + "/checkout";
+  const failed = await (
+    await request(me, url, { method: "CARD", scenario: "DECLINE" })
+  ).json();
+  expect(failed.status).toBe("FAILED");
+  expect(
+    failed.items.every((i: { ticketId: string | null }) => i.ticketId === null),
+  ).toBe(true);
+  expect(await (await request(me, url, { method: "EASY" })).json()).toEqual(
+    failed,
+  );
+  expect(
+    (await (await request(me, "/orders")).json()).some(
+      (o: { id: string }) => o.id === failed.id,
+    ),
+  ).toBe(true);
+  expect(
+    (await (await request(me, "/tickets")).json()).some(
+      (o: { id: string }) => o.id === failed.id,
+    ),
+  ).toBe(false);
+  const next = await (await reserve(other, ["B1", "B2"])).json();
+  expect(next.hold.seatIds).toHaveLength(2);
+  await action(other, next.hold.id, "release");
 });
 
-test("만료 직전 접수 후 원래 기한·확인 기한이 지나도 재판매 금지, 대사 후 한 번만 발급",async()=>{
- const [me,other]=users as [string,string];
- const {hold}=await (await reserve(me,["D1","D2"])).json();
- await wait(1250);
- const url="/holds/"+hold.id+"/checkout";
- const pending=await (await request(me,url,{method:"CARD",scenario:"DELAY"})).json();
- expect(pending.status).toBe("PENDING");
- expect(pending.items.map((i:{ticketId:string|null})=>i.ticketId)).toEqual([null,null]);
- await wait(4200);
- const state=await snapshot(me);
- expect(Date.parse(state.serverNow)).toBeGreaterThan(Date.parse(pending.checkBy));
- expect(state.receipt.id).toBe(pending.id);
- expect(state.hold).toBeNull();
- expect((await snapshot(other)).receipt).toBeNull();
- expect((await reserve(other,["D1","D3"])).status).toBe(409);
- expect((await action(me,hold.id,"release")).status).toBe(410);
- expect((await (await request(me,url,{method:"EASY",scenario:"DECLINE"})).json())).toEqual(pending);
- await wait(6100);
- const orders=await (await request(me,"/orders")).json();
- expect(orders.filter((o:{id:string})=>o.id===pending.id)).toHaveLength(1);
- const paid=await (await request(me,url,{method:"CARD"})).json();
- expect(paid.status).toBe("PAID");
- expect(paid.id).toBe(pending.id);
- expect(new Set(paid.items.map((i:{ticketId:string})=>i.ticketId)).size).toBe(2);
- expect((await reserve(other,["D1"])).status).toBe(409);
-},20000);
+test("만료 직전 접수 후 원래 기한·확인 기한이 지나도 재판매 금지, 대사 후 한 번만 발급", async () => {
+  const [me, other] = users as [string, string];
+  const { hold } = await (await reserve(me, ["D1", "D2"])).json();
+  await wait(1250);
+  const url = "/holds/" + hold.id + "/checkout";
+  const pending = await (
+    await request(me, url, { method: "CARD", scenario: "DELAY" })
+  ).json();
+  expect(pending.status).toBe("PENDING");
+  expect(
+    pending.items.map((i: { ticketId: string | null }) => i.ticketId),
+  ).toEqual([null, null]);
+  await wait(4200);
+  const state = await snapshot(me);
+  expect(Date.parse(state.serverNow)).toBeGreaterThan(
+    Date.parse(pending.checkBy),
+  );
+  expect(state.receipt.id).toBe(pending.id);
+  expect((await reserve(me, ["E1"])).status).toBe(409);
+  expect(
+    (await (await request(other, "/orders")).json()).some(
+      (row: { id: string }) => row.id === pending.id,
+    ),
+  ).toBe(false);
+  expect(state.hold).toBeNull();
+  expect((await snapshot(other)).receipt).toBeNull();
+  expect((await reserve(other, ["D1", "D3"])).status).toBe(409);
+  expect((await action(me, hold.id, "release")).status).toBe(410);
+  expect(
+    await (
+      await request(me, url, { method: "EASY", scenario: "DECLINE" })
+    ).json(),
+  ).toEqual(pending);
+  // The history endpoint only reads orders: settlement here must come from the worker.
+  await expect
+    .poll(
+      async () => {
+        const rows = await (await request(me, "/orders")).json();
+        return rows.find((row: { id: string }) => row.id === pending.id)
+          ?.status;
+      },
+      { interval: 300, timeout: 9500 },
+    )
+    .toBe("PAID");
+  const orders = await (await request(me, "/orders")).json();
+  expect(
+    orders.filter((o: { id: string }) => o.id === pending.id),
+  ).toHaveLength(1);
+  const paid = await (await request(me, url, { method: "CARD" })).json();
+  expect(paid.status).toBe("PAID");
+  expect(paid.id).toBe(pending.id);
+  expect(
+    new Set(paid.items.map((i: { ticketId: string }) => i.ticketId)).size,
+  ).toBe(2);
+  expect((await reserve(other, ["D1"])).status).toBe(409);
+}, 20000);

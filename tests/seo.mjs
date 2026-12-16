@@ -41,6 +41,7 @@ assert(
 assert(detail.includes("application/ld+json"));
 for (const path of [
   "/?step=tickets",
+  "/?step=history",
   "/?performance=midnight&step=seats&booking=private",
   "/?q=test",
   "/demo",

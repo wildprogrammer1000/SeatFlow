@@ -990,3 +990,64 @@
 .catalog .ticketRow {
   overflow-wrap: anywhere;
 }
+.catalog .mockChoice,
+.catalog .orderFilters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.catalog .mockChoice {
+  justify-content: space-between;
+}
+.catalog .orderFilters {
+  align-items: end;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.catalog .orderFilters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.catalog :is(.orderFilters, .mockChoice) :is(input, select) {
+  color: var(--ink);
+  background: white;
+  border: 1px solid #cbdad5;
+  padding: 9px;
+  border-radius: 8px;
+  font: inherit;
+  min-width: 0;
+}
+.catalog .historyLink,
+.catalog .orderFilters a {
+  display: inline-block;
+  margin-top: 18px;
+  color: var(--teal);
+  font-weight: 600;
+  padding: 8px;
+}
+.catalog .orderState {
+  display: inline-block;
+  background: #e4f6eb;
+  color: var(--teal);
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.catalog .orderState.FAILED {
+  background: #fff0e9;
+  color: #983916;
+}
+.catalog .orderState.PENDING {
+  background: #fff4d6;
+  color: #74520c;
+}
+@media (max-width: 540px) {
+  .catalog .orderFilters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
