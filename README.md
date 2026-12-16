@@ -1,5 +1,9 @@
 # SeatFlow
 
+[공개 체험](https://seatflow.seungjuh.com) · [포트폴리오 색인](portfolio/README.md) · [Phase 8 대기열·부하 시험·복구](portfolio/09-phase8.md) · [모바일 대기열 영상](portfolio/phase8-queue.mp4)
+
+기획자 센터의 회차별 대기열 정원은 기본 0명(비활성)입니다. 1명으로 설정한 후 별도 브라우저 프로필에서 guest, guest2로 같은 회차를 열면 순번 유지와 자동 입장을 확인할 수 있습니다. 같은 계정은 한 순번을 공유합니다.
+
 [Phase 7 테스트 결제·환불·입장 관리](portfolio/08-phase7.md) · [모바일 QR 시연](portfolio/phase7-entry.mp4) · [입장 관리](http://127.0.0.1:3200/?step=gate)
 
 내 티켓에서 공연 시작 전 미사용 예매를 전체 취소할 수 있습니다. 로컬에서 **staff / seatflow-demo**로 로그인해 담당 회차를 선택하고 QR 또는 티켓 번호로 입장 처리하세요. 기획자는 회차별 담당자 배정과 판매·환불·입장 집계를 관리할 수 있습니다.
@@ -38,6 +42,9 @@ pnpm dev
 - apps/web: Next.js App Router, React, Tailwind CSS
 - apps/api: NestJS, Prisma, PostgreSQL. Redis는 현재 연결 확인용입니다.
 - pnpm test: 인프라 실행 후 TEST-01 초기화, 임시 API 기동, 통합·화면 상태 테스트 후 API 종료 (개발 서버 불필요)
+- pnpm test:queue: 로컬 웹 서버에서 관리자 정원 설정, 모바일 순번 유지, 자동 입장 및 우회 차단 검증
+- pnpm test:recovery: 테스트 스키마 초기화 후 API 재시작, Redis 장애, 주문 복구, 이전 API 소스 롤백 검증
+- pnpm test:load: 로컬 전용 부하 스키마 초기화 후 1만 석 시험. 결과 파일을 갱신하므로 [실행 지침](portfolio/09-phase8.md)을 먼저 확인하세요.
 - pnpm test:operations: 웹 서버 실행 중 격리 결제사·서명 알림·취소와 입장 경합·QR·관리자 원장 대조를 검증합니다. 다른 DB 테스트와 순차 실행하세요.
 - pnpm test:live: 웹 서버 실행 중 세 관객 화면의 동기화·재접속·누락 복구와 HTTP 조회량을 검증합니다. 다른 DB 테스트와 순차 실행하세요.
 - pnpm test:studio: 격리 DB에서 기획자 편집·게시·판매 및 관객 예매를 검증합니다. 다른 DB 테스트와 순차 실행하세요.
