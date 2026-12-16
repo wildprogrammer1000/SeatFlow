@@ -1134,3 +1134,51 @@
   max-height: 42vh;
   background: #142f30;
 }
+.catalog .waitingRoom {
+  margin: 36px auto;
+  padding: clamp(18px, 4vw, 40px);
+  max-width: 520px;
+  text-align: center;
+  border: 1px solid #d5e4df;
+  background: white;
+  border-radius: 20px;
+}
+.catalog .waitingRoom svg {
+  margin: auto;
+  color: var(--teal);
+}
+.catalog .waitingRoom h2 {
+  font-size: 24px;
+  margin: 10px 0 24px;
+}
+.catalog .waitingRoom div {
+  background: #edf8f4;
+  border-radius: 14px;
+  padding: 22px;
+}
+.catalog .waitingRoom strong {
+  display: block;
+  font-size: 40px;
+  color: var(--teal);
+}
+.catalog .waitingRoom p {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+  margin: 16px 0;
+}
+.catalog .waitingRoom div p {
+  margin: 6px 0 0;
+}
+.catalog .waitingRoom button {
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: 1px solid #b5cbc5;
+}
+.catalog .leaveSelection {
+  display: block;
+  margin: 0 auto 16px;
+  text-decoration: underline;
+  font-size: 14px;
+  color: var(--muted);
+}

@@ -9,6 +9,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Timer, CheckCircle2, CreditCard, Smartphone } from "lucide-react";
 
 import { api } from "./accountApi";
+import WaitingRoom from "./WaitingRoom";
 import PlanMap, { type Point } from "./PlanMap";
 type Seat = {
   id: string;
@@ -24,6 +25,7 @@ type Delta = {
   changes: Pick<Seat, "id" | "status">[];
 };
 type Snapshot = {
+  remainingMs: number;
   provider: string;
   revision: number;
   closesAt: string;
@@ -66,12 +68,14 @@ const states = {
 
 export default function SeatPicker({
   endsAt,
+  queueLimit,
   showId,
   booking,
   seatUrl,
   userId,
 }: {
   endsAt: number;
+  queueLimit: number;
   showId: string;
   booking: string | null;
   seatUrl: string;
@@ -92,7 +96,10 @@ export default function SeatPicker({
   const [connection, setConnection] = useState<
     "connecting" | "live" | "fallback"
   >("connecting");
+  const [waiting, setWaiting] = useState(!!queueLimit && !booking);
   const inventory = useQuery({
+    enabled: !waiting,
+    retry: false,
     queryKey: ["inventory", userId, showId, booking],
     queryFn: async ({ signal, queryKey }) => {
       const cached = client.getQueryData<Snapshot>(queryKey);
@@ -110,6 +117,7 @@ export default function SeatPicker({
         },
       );
       if (!response.ok) {
+        if (response.status === 429) setWaiting(true);
         if (response.status === 401)
           void client.invalidateQueries({ queryKey: ["me"] });
         throw Error("좌석을 불러오지 못했습니다.");
@@ -144,7 +152,15 @@ export default function SeatPicker({
     },
     [client, showId],
   );
-  const watching = !!data && !data.receipt;
+  useEffect(() => {
+    if (!data?.remainingMs || waiting) return;
+    const timer = setTimeout(
+      () => void refetch(),
+      Math.max(0, data.anchor + data.remainingMs - performance.now() + 50),
+    );
+    return () => clearTimeout(timer);
+  }, [data?.anchor, data?.remainingMs, waiting, refetch]);
+  const watching = !!data && !data.receipt && !waiting;
   useEffect(() => {
     if (!watching) return;
     const key = ["inventory", userId, showId, booking];
@@ -392,6 +408,7 @@ export default function SeatPicker({
     };
   }, [deadline, refetch]);
   useEffect(() => {
+    if (waiting) return;
     const resume = () => {
       setAway(true);
       if (!document.hidden)
@@ -403,7 +420,20 @@ export default function SeatPicker({
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("pageshow", resume);
     };
-  }, [refetch]);
+  }, [refetch, waiting]);
+  if (waiting)
+    return (
+      <WaitingRoom
+        showId={showId}
+        userId={userId}
+        back={seatUrl.split("&step=")[0]!}
+        enter={() => {
+          setPicked([]);
+          setAway(false);
+          setWaiting(false);
+        }}
+      />
+    );
   if (inventory.isError)
     return (
       <button className="notice" onClick={() => void refetch()}>
@@ -722,6 +752,23 @@ export default function SeatPicker({
                   ? "실시간 좌석 현황"
                   : "좌석 현황 연결 중…"}
         </p>
+        {data.remainingMs > 0 && (
+          <button
+            className="leaveSelection"
+            onClick={async () => {
+              try {
+                await api("showtimes/" + showId + "/queue", {
+                  action: "leave",
+                });
+                router.replace(seatUrl.split("&step=")[0]!);
+              } catch {
+                notify("입장 종료에 실패했습니다. 다시 시도하세요.");
+              }
+            }}
+          >
+            좌석 선택 종료
+          </button>
+        )}
         <div className="stage">STAGE</div>
         {data.plan ? (
           <PlanMap

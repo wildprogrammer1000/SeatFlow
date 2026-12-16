@@ -37,6 +37,7 @@ const labels = {
   CLOSED: "판매 종료",
 };
 type Show = {
+  queueLimit: number;
   id: string;
   venue: string;
   startsAt: string;
@@ -744,6 +745,7 @@ function Catalog({ events, event }: Initial) {
             ) : (
               <SeatPicker
                 key={me.data.id + ":" + active.id}
+                queueLimit={active.queueLimit}
                 userId={me.data.id}
                 endsAt={Date.parse(active.startsAt) + item.minutes * 60000}
                 showId={active.id}
