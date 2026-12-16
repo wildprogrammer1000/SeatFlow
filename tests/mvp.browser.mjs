@@ -53,7 +53,6 @@ export async function recordMvp({
   await caption("A2와 C1 두 자리, 총 110,000원입니다.");
   await post(other, endpoint, { seatIds: [show + "-A2"] }).then(
     async ({ hold }) => {
-      if (await seat("A2").isEnabled()) await button("선택 완료").click();
       await page.getByText(/A2 좌석은/).waitFor();
       await caption(
         "관객 2가 A2를 먼저 선택했습니다. C1은 선택한 상태로 남습니다.",

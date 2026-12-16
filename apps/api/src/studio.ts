@@ -1,3 +1,4 @@
+import { committed } from "./live";
 import {
   BadRequestException,
   ConflictException,
@@ -135,7 +136,7 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
       "필수 항목과 날짜, 좌석 수, 가격을 확인하세요.",
     );
   const c = parsed.data;
-  return db.$transaction(
+  const result = await db.$transaction(
     async (tx) => {
       // Serialize edits by organizer, then take the same show locks as checkout.
       await tx.$queryRaw`SELECT id FROM "User" WHERE id=${ownerId} FOR UPDATE`;
@@ -222,13 +223,13 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
         return { id, showtimeId };
       }
       if (c.action === "pause") {
-        const changed = await tx.showtime.updateMany({
+        const [changed] = await tx.showtime.updateManyAndReturn({
           where: { id: c.showId, performanceId: id },
-          data: { paused: c.paused },
+          data: { paused: c.paused, revision: { increment: 1 } },
+          select: { revision: true },
         });
-        if (!changed.count)
-          throw new NotFoundException("회차를 찾을 수 없습니다.");
-        return { id };
+        if (!changed) throw new NotFoundException("회차를 찾을 수 없습니다.");
+        return { id, revision: changed.revision };
       }
       if (c.action === "visibility" && c.visible && !shows.length)
         throw new ConflictException("회차를 먼저 추가하세요.");
@@ -265,6 +266,13 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
     },
     { timeout: 30000 },
   );
+  if (
+    c.action === "pause" &&
+    "revision" in result &&
+    typeof result.revision === "number"
+  )
+    committed({ showId: c.showId, revision: result.revision, changes: [] });
+  return result;
 }
 
 export async function studio(db: PrismaClient, ownerId: string) {

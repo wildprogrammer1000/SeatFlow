@@ -1056,3 +1056,12 @@
   color: var(--teal);
   white-space: nowrap;
 }
+.catalog .liveState {
+  margin: 8px 0 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--teal);
+}
+.catalog .liveState[data-sync="fallback"] {
+  color: #8b5000;
+}

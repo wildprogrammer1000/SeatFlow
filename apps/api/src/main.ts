@@ -9,7 +9,9 @@ import {
   ConflictException,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { db, CatalogController } from "./catalog";
+import { attachLive } from "./live";
+import { expireDue } from "./holds";
+import { sessionId, db, CatalogController } from "./catalog";
 import { reconcile } from "./orders";
 import { seedSeats } from "./seed";
 import Redis from "ioredis";
@@ -47,10 +49,11 @@ async function bootstrap() {
       ],
     });
   await seedSeats(db);
+  attachLive(app.getHttpServer(), db, sessionId);
   await app.listen(port, process.env.BIND_HOST || "127.0.0.1");
   const run = async () => {
     try {
-      await reconcile(db);
+      await Promise.all([expireDue(db), reconcile(db)]);
     } catch (error) {
       console.error("결제 조회 실패", error);
     } finally {

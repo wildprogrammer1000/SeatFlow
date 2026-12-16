@@ -1,3 +1,4 @@
+import { routeLive } from "./live-proxy.mjs";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
@@ -44,6 +45,7 @@ try {
       { url: web, name: "sf_session", value: token, httpOnly: true },
     ]);
     const page = await context.newPage();
+    await routeLive(page, api);
     const errors = [];
     let dropResponse = false;
     page.on("pageerror", (e) => errors.push(e.message));
@@ -109,7 +111,6 @@ try {
     const rival = await post(other, endpoint, {
       seatIds: [show + "-A2", show + "-A3"],
     });
-    if (await seat("A2").isEnabled()) await button("선택 완료").click();
     await page.getByText(/A2 좌석은/).waitFor();
     assert.match(await seat("A1").getAttribute("aria-label"), /선택한 좌석/);
     await page.locator(".gridmap .HELD").first().waitFor();

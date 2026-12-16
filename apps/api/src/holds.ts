@@ -5,7 +5,8 @@ import {
   GoneException,
   NotFoundException,
 } from "@nestjs/common";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { committed } from "./live";
+import { Inventory, Prisma, PrismaClient } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 
@@ -28,6 +29,10 @@ const selection = z.object({
     .refine((ids) => new Set(ids).size === ids.length),
   requestId: z.string().uuid().optional(),
 });
+export type ApplySeats = (
+  where: Prisma.ShowSeatWhereInput,
+  status: Inventory,
+) => Promise<{ id: string }[]>;
 type Schedule = {
   paused: boolean;
   performanceId: string;
@@ -42,35 +47,55 @@ export async function clock(tx: Tx) {
 }
 async function free(
   tx: Tx,
+  apply: ApplySeats,
   showtimeId: string,
   ids: string[],
   status: "EXPIRED" | "RELEASED",
 ) {
   if (!ids.length) return;
-  await tx.showSeat.updateMany({
-    where: {
+  await apply(
+    {
       showtimeId,
       status: "HELD",
       holds: { some: { holdId: { in: ids } } },
     },
-    data: { status: "AVAILABLE" },
-  });
+    "AVAILABLE",
+  );
   await tx.hold.updateMany({
     where: { id: { in: ids }, status: "ACTIVE" },
     data: { status },
   });
 }
 // All inventory changes for a show share this lock. Read the clock AFTER any wait.
-export function withShow<T>(
+export async function withShow<T>(
   db: PrismaClient,
   showtimeId: string,
-  run: (tx: Tx, now: Date, schedule: Schedule) => Promise<T>,
+  run: (tx: Tx, now: Date, schedule: Schedule, apply: ApplySeats) => Promise<T>,
 ) {
-  return db.$transaction(async (tx) => {
+  const changes = new Map<string, Inventory>();
+  let revision = 0;
+  const result = await db.$transaction(async (tx) => {
     const [show] = await tx.$queryRaw<
       Schedule[]
     >`SELECT s."opensAt",COALESCE(s."closesAt",s."startsAt") AS "startsAt",s.paused,s."performanceId" FROM "Showtime" s WHERE s.id=${showtimeId} FOR UPDATE OF s`;
     if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
+    const apply: ApplySeats = async (where, status) => {
+      const rows = await tx.showSeat.updateManyAndReturn({
+        where: { ...where, showtimeId },
+        data: { status },
+        select: { id: true },
+      });
+      if (rows.length && !changes.size) {
+        const updated = await tx.showtime.update({
+          where: { id: showtimeId },
+          data: { revision: { increment: 1 } },
+          select: { revision: true },
+        });
+        revision = updated.revision;
+      }
+      for (const row of rows) changes.set(row.id, status);
+      return rows;
+    };
     const now = await clock(tx);
     const expired = await tx.hold.findMany({
       where: { showtimeId, status: "ACTIVE", expiresAt: { lte: now } },
@@ -78,12 +103,20 @@ export function withShow<T>(
     });
     await free(
       tx,
+      apply,
       showtimeId,
       expired.map((h) => h.id),
       "EXPIRED",
     );
-    return run(tx, now, show);
+    return run(tx, now, show, apply);
   });
+  if (changes.size)
+    committed({
+      showId: showtimeId,
+      revision,
+      changes: Array.from(changes, ([id, status]) => ({ id, status })),
+    });
+  return result;
 }
 export async function expireDue(db: PrismaClient) {
   const due = await db.$queryRaw<
@@ -134,7 +167,7 @@ export async function acquire(
       ]),
     )
     .digest("hex");
-  return withShow(db, showtimeId, async (tx, now, show) => {
+  return withShow(db, showtimeId, async (tx, now, show, apply) => {
     if (
       !(await tx.performance.findUnique({
         where: { id: show.performanceId, visible: true, deleted: false },
@@ -172,14 +205,8 @@ export async function acquire(
     });
     if (seats.length !== ids.length)
       throw new BadRequestException("해당 회차의 좌석이 아닙니다.");
-    const conflicts: string[] = [];
-    for (const seatId of ids) {
-      const result = await tx.showSeat.updateMany({
-        where: { id: seatId, showtimeId, status: "AVAILABLE" },
-        data: { status: "HELD" },
-      });
-      if (!result.count) conflicts.push(seatId);
-    }
+    const held = await apply({ id: { in: ids }, status: "AVAILABLE" }, "HELD");
+    const conflicts = ids.filter((id) => !held.some((s) => s.id === id));
     if (conflicts.length)
       throw new ConflictException({
         code: "SEAT_CONFLICT",
@@ -218,29 +245,33 @@ export async function inspectHold(
   if (!owner) throw new NotFoundException("예매 정보를 찾을 수 없습니다.");
   if (owner.userId !== userId)
     throw new ForbiddenException("본인의 예매만 변경할 수 있습니다.");
-  const result = await withShow(db, owner.showtimeId, async (tx, now) => {
-    const hold = await mine(tx, owner.showtimeId, userId);
-    if (!hold || hold.id !== id) return null;
-    if (release) {
-      await free(tx, owner.showtimeId, [id], "RELEASED");
-      return { released: true, serverNow: now };
-    }
-    const seats = await tx.showSeat.findMany({
-      where: {
-        id: { in: hold.seatIds },
-        showtimeId: owner.showtimeId,
-        status: "HELD",
-      },
-    });
-    const serverNow = await clock(tx);
-    if (serverNow >= hold.expiresAt || seats.length !== hold.seatIds.length)
-      return null;
-    return {
-      hold,
-      serverNow,
-      amount: seats.reduce((sum, s) => sum + s.price, 0),
-    };
-  });
+  const result = await withShow(
+    db,
+    owner.showtimeId,
+    async (tx, now, _show, apply) => {
+      const hold = await mine(tx, owner.showtimeId, userId);
+      if (!hold || hold.id !== id) return null;
+      if (release) {
+        await free(tx, apply, owner.showtimeId, [id], "RELEASED");
+        return { released: true, serverNow: now };
+      }
+      const seats = await tx.showSeat.findMany({
+        where: {
+          id: { in: hold.seatIds },
+          showtimeId: owner.showtimeId,
+          status: "HELD",
+        },
+      });
+      const serverNow = await clock(tx);
+      if (serverNow >= hold.expiresAt || seats.length !== hold.seatIds.length)
+        return null;
+      return {
+        hold,
+        serverNow,
+        amount: seats.reduce((sum, s) => sum + s.price, 0),
+      };
+    },
+  );
   if (!result)
     throw new GoneException(
       "예매 시간이 지났거나 좌석이 변경되었습니다. 좌석을 다시 선택하세요.",

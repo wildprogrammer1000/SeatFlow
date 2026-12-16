@@ -1,3 +1,4 @@
+import { routeLive } from "./live-proxy.mjs";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
@@ -72,6 +73,7 @@ const ctx = await browser.newContext({
 });
 const page = await ctx.newPage(),
   errors = [];
+await routeLive(page, api);
 page.on("pageerror", (e) => {
   console.error(e.message);
   errors.push(e.message);

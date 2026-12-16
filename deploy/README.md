@@ -13,6 +13,10 @@ PR은 CI 검증만 수행한다. main 푸시(병합 포함) 시 GitHub Actions�
 
 인증서는 Certbot webroot 방식(/var/www/seatflow)으로 발급했다. certbot.timer와 해당 도메인 전용 deploy hook이 갱신 후 Nginx를 다시 읽는다.
 
+## 실시간 좌석 연결
+
+Phase 6의 [Nginx 설정](seatflow.nginx)은 /api/live 요청을 WebSocket으로 업그레이드한다. 호스트 설정은 이미지 배포와 별개다. 해당 도메인의 설정을 동기화한 뒤 nginx -t 통과 시 reload한다. 관객으로 좌석 선택 화면에 접속해 /api/live 응답이 101이고 ‘실시간 좌석 현황’이 표시되는지 확인한다. 업그레이드가 차단되면 3초 간격 HTTP 조회로 대체된다. 다른 도메인에서 운영할 경우 API의 SITE_URL도 해당 HTTPS 출처로 설정한다.
+
 ## 점검 및 복구
 
 서버에서 실행:
