@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import "dotenv/config";
 import {
   Controller,
@@ -13,6 +14,7 @@ import { attachLive } from "./live";
 import { expireDue } from "./holds";
 import { sessionId, db, CatalogController } from "./catalog";
 import { reconcile } from "./orders";
+import { secureOperators } from "./operator";
 import { seedSeats } from "./seed";
 import { redis } from "./queue";
 @Controller()
@@ -37,6 +39,20 @@ async function bootstrap() {
   const app = await NestFactory.create<
     import("@nestjs/platform-express").NestExpressApplication
   >(AppModule, { rawBody: true });
+  app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (
+      process.env.SAME_ORIGIN_ONLY === "true" &&
+      req.method === "POST" &&
+      req.headers.origin !== undefined &&
+      req.headers.origin !==
+        (process.env.SITE_URL ?? "https://seatflow.seungjuh.com")
+    ) {
+      res.writeHead(403).end();
+      return;
+    }
+    next();
+  });
   app.useBodyParser("json", { limit: "5mb" });
   const port = Number(process.env.PORT);
   if (!process.env.SAME_ORIGIN_ONLY)
@@ -46,6 +62,7 @@ async function bootstrap() {
         "http://localhost:" + (port - 1000),
       ],
     });
+  await secureOperators(db);
   await seedSeats(db);
   attachLive(app.getHttpServer(), db, sessionId);
   await app.listen(port, process.env.BIND_HOST || "127.0.0.1");

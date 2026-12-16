@@ -1,3 +1,4 @@
+import { production } from "./operator";
 import { line, requirePass } from "./queue";
 import { change, studio } from "./studio";
 import {
@@ -47,7 +48,7 @@ type ResponseHeaders = { setHeader(name: string, value: string): void };
 function setCookie(res: ResponseHeaders, value: string) {
   res.setHeader(
     "Set-Cookie",
-    `sf_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${value ? 28800 : 0}${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`,
+    `sf_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${value ? 28800 : 0}${production ? "; Secure" : ""}`,
   );
 }
 export function sessionId(cookie = "") {
@@ -212,12 +213,23 @@ export class CatalogController {
     });
     if (
       !user ||
+      (production &&
+        user.role !== "AUDIENCE" &&
+        input.data.password === "seatflow-demo") ||
       !(await verifyPassword(input.data.password, user.passwordHash))
     )
       throw new UnauthorizedException("아이디 또는 비밀번호가 맞지 않습니다.");
     setCookie(
       res,
-      await db.$transaction((tx) => startSession(tx, user.id, cookie)),
+      await db.$transaction(async (tx) => {
+        // Serialize session issuance with password changes, including CLI resets.
+        const matching = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM "User" WHERE id=${user.id} AND "passwordHash"=${user.passwordHash} FOR UPDATE`;
+        if (!matching.length)
+          throw new UnauthorizedException("다시 로그인하세요.");
+        return startSession(tx, user.id, cookie);
+      }),
     );
     const { passwordHash, ...profile } = user;
     return profile;
@@ -256,6 +268,7 @@ export class CatalogController {
   @Post("auth/password")
   @HttpCode(200)
   async changePassword(
+    @Res({ passthrough: true }) res: ResponseHeaders,
     @Headers("cookie") cookie: string,
     @Body() body: unknown,
   ) {
@@ -287,17 +300,25 @@ export class CatalogController {
     if (current === password)
       throw new BadRequestException("현재와 다른 비밀번호를 입력하세요.");
     const next = await hashPassword(password);
-    await db.$transaction(async (tx) => {
+    const token = await db.$transaction(async (tx) => {
       const updated = await tx.user.updateMany({
         where: { id: user.id, passwordHash },
         data: { passwordHash: next },
       });
       if (!updated.count)
         throw new ConflictException("비밀번호가 이미 변경되었습니다.");
-      await tx.session.deleteMany({
-        where: { userId: user.id, digest: { not: sessionId(cookie) } },
+      const active = await tx.session.deleteMany({
+        where: {
+          userId: user.id,
+          digest: sessionId(cookie),
+          expiresAt: { gt: new Date() },
+        },
       });
+      if (!active.count) throw new UnauthorizedException("다시 로그인하세요.");
+      await tx.session.deleteMany({ where: { userId: user.id } });
+      return startSession(tx, user.id, cookie);
     });
+    setCookie(res, token);
     return { ok: true };
   }
   @Post("auth/logout")

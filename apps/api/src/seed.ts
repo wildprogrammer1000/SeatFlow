@@ -1,3 +1,4 @@
+import { production } from "./operator";
 import { hashPassword } from "./password";
 import type { PrismaClient } from "@prisma/client";
 
@@ -59,9 +60,7 @@ export async function seedCatalog(db: PrismaClient) {
           name: ["김하늘", "이바다", "공연 기획자", "입장 담당자"][i]!,
           username: id,
           passwordHash: await hashPassword(
-            i >= 2 && process.env.COOKIE_SECURE === "true"
-              ? crypto.randomUUID()
-              : "seatflow-demo",
+            i >= 2 && production ? crypto.randomUUID() : "seatflow-demo",
           ),
         };
       },
