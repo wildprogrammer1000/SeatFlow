@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import type { Metadata } from "next";
 import CatalogApp from "./Catalog";
 import { eventUrl, performanceById, performances, site } from "./seo";
@@ -119,6 +120,7 @@ export default async function Page({ searchParams }: Props) {
     <>
       {schema && (
         <script
+          nonce={(await headers()).get("x-nonce") ?? undefined}
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify(schema).replace(/</g, "\\u003c"),
