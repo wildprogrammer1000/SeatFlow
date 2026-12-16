@@ -3,7 +3,7 @@
 - 서비스: https://seatflow.seungjuh.com · 상태: https://seatflow.seungjuh.com/api/health
 - Route 53의 A 레코드가 서울 Lightsail 인스턴스를 가리킨다. 고정 IP가 아니므로 **중지 후 재시작**으로 주소가 바뀌면 A 레코드와 SSH 접속 설정을 확인한다. 기존 도메인들도 같은 인스턴스를 사용한다.
 - 호스트 Nginx가 TLS를 종료하고 127.0.0.1:13200으로 전달한다. Next.js가 같은 출처의 /api 요청과 SSR 조회를 내부 api:4200으로 보낸다. DB와 Redis는 호스트 포트를 열지 않는다.
-- PostgreSQL 볼륨은 seatflow_data다. 실제 결제나 개인 정보 수집용이 아닌 데모 서비스다. guest 계정은 공유되므로 예매 내역도 공유된다.
+- PostgreSQL 볼륨은 seatflow_data다. 실제 결제나 개인 정보 수집용이 아닌 데모 서비스다. guest·guest2는 로그인마다 별도 관객을 발급한다. 5분마다 종료된 체험의 미사용 모의 주문과 좌석을 정리한다. 사용한 티켓·외부 결제·처리 중인 주문은 보존한다.
 
 ## 릴리스
 

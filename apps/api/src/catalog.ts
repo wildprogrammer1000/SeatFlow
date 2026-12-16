@@ -68,7 +68,14 @@ async function authorize(cookie: string, role?: Role) {
     throw new UnauthorizedException("로그인이 필요합니다.");
   if (role && session.user.role !== role)
     throw new ForbiddenException("권한이 없습니다.");
-  return { ...session.user, name: session.displayName ?? session.user.name };
+  const username = session.user.id.startsWith("demo:")
+    ? session.user.id.split(":")[1]!
+    : session.user.username;
+  return {
+    ...session.user,
+    username,
+    name: session.displayName ?? session.user.name,
+  };
 }
 const summary = {
   layout: { select: { venue: { select: { name: true } } } },
@@ -215,6 +222,23 @@ export class CatalogController {
       !(await verifyPassword(input.data.password, user.passwordHash))
     )
       throw new UnauthorizedException("아이디 또는 비밀번호가 맞지 않습니다.");
+    if (user.id === "guest" || user.id === "guest2") {
+      const id = "demo:" + user.id + ":" + randomUUID();
+      const token = await db.$transaction(async (tx) => {
+        await tx.user.create({
+          data: {
+            id,
+            username: "d_" + randomBytes(11).toString("hex"),
+            name: user.name,
+            role: "AUDIENCE",
+            passwordHash: "!",
+          },
+        });
+        return startSession(tx, id, cookie);
+      });
+      setCookie(res, token);
+      return { id, username: user.username, name: user.name, role: "AUDIENCE" };
+    }
     setCookie(
       res,
       await db.$transaction((tx) => startSession(tx, user.id, cookie)),
@@ -238,7 +262,7 @@ export class CatalogController {
     if (!input.success)
       throw new BadRequestException("계정과 이름(1~30자)을 확인하세요.");
     const { name } = input.data;
-    if (demoIds.has(user.id)) {
+    if (demoIds.has(user.id) || user.id.startsWith("demo:")) {
       // Shared demo credentials must not let one visitor rename everyone's account.
       await db.session.update({
         where: { digest: sessionId(cookie) },
@@ -260,7 +284,7 @@ export class CatalogController {
     @Body() body: unknown,
   ) {
     const user = await authorize(cookie);
-    if (demoIds.has(user.id))
+    if (demoIds.has(user.id) || user.id.startsWith("demo:"))
       throw new ForbiddenException(
         "체험 계정의 비밀번호는 변경할 수 없습니다.",
       );

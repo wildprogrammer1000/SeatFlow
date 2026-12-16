@@ -106,6 +106,15 @@ try {
   );
   const [code] = await once(result, "exit");
   process.exitCode = code ?? 1;
+  if (!browser && code === 0) {
+    const { verifyCleanup } = await import("./tests/demo.mjs");
+    try {
+      await verifyCleanup(db);
+    } finally {
+      (await import("./src/queue.ts")).redis.disconnect();
+      await db.$disconnect();
+    }
+  }
 } finally {
   api.kill();
   fixture?.close();

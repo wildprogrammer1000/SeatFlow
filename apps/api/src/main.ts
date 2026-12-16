@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { attachLive } from "./live";
+import { sweepDemos } from "./demo";
 import { expireDue } from "./holds";
 import { sessionId, db, CatalogController } from "./catalog";
 import { reconcile } from "./orders";
@@ -47,6 +48,20 @@ async function bootstrap() {
       ],
     });
   await seedSeats(db);
+  // End legacy shared audience sessions before accepting requests.
+  await db.session.deleteMany({
+    where: { userId: { in: ["guest", "guest2"] } },
+  });
+  const sweep = async () => {
+    try {
+      await sweepDemos(db);
+    } catch (error) {
+      console.error("체험 세션 정리 실패", error);
+    } finally {
+      setTimeout(sweep, 5 * 60_000).unref();
+    }
+  };
+  void sweep();
   attachLive(app.getHttpServer(), db, sessionId);
   await app.listen(port, process.env.BIND_HOST || "127.0.0.1");
   const run = async () => {

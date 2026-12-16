@@ -150,7 +150,9 @@ function PasswordForm({ id }: { id: string }) {
 export function Profile({ user }: { user: User }) {
   const client = useQueryClient();
   const [name, setName] = useState(user.name);
-  const demo = ["guest", "guest2", "host", "staff"].includes(user.id);
+  const demo =
+    user.id.startsWith("demo:") ||
+    ["guest", "guest2", "host", "staff"].includes(user.id);
   const save = useMutation({
     mutationFn: (value: string) =>
       api<User>("auth/profile", { id: user.id, name: value }),

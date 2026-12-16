@@ -23,7 +23,7 @@ const action = (cookie: string, id: string, op: string) =>
 let users: string[];
 beforeAll(async () => {
   users = await Promise.all(
-    ["guest", "guest2"].map(async (username) => {
+    ["guest", "guest"].map(async (username) => {
       const r = await request("", "/auth/login", {
         username,
         password: "seatflow-demo",
