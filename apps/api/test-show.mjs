@@ -27,6 +27,13 @@ if (process.argv.includes("--reset-only")) process.exit(0);
 
 process.env.STRIPE_TEST_SECRET_KEY = "";
 process.env.STRIPE_TEST_WEBHOOK_SECRET = "";
+const queue = process.argv.includes("--queue");
+if (
+  !["localhost", "127.0.0.1"].includes(new URL(process.env.REDIS_URL).hostname)
+)
+  throw Error("로컬 Redis 전용");
+process.env.TEST_QUEUE_NAMESPACE = crypto.randomUUID();
+process.env.TEST_QUEUE_SECONDS = queue ? "20" : "";
 const operations = process.argv.includes("--operations");
 const fixture = operations
   ? await (await import("./tests/stripe-fixture.mjs")).paymentFixture()
@@ -80,13 +87,15 @@ try {
     browser ? process.execPath : "pnpm",
     browser
       ? [
-          operations
-            ? "tests/operations.browser.mjs"
-            : process.argv.includes("--live")
-              ? "tests/live.browser.mjs"
-              : process.argv.includes("--studio")
-                ? "tests/studio.browser.mjs"
-                : "tests/holds.browser.mjs",
+          queue
+            ? "tests/queue.browser.mjs"
+            : operations
+              ? "tests/operations.browser.mjs"
+              : process.argv.includes("--live")
+                ? "tests/live.browser.mjs"
+                : process.argv.includes("--studio")
+                  ? "tests/studio.browser.mjs"
+                  : "tests/holds.browser.mjs",
         ]
       : ["exec", "vitest", "run"],
     {
