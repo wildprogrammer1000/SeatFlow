@@ -37,3 +37,13 @@ SSH_ORIGINAL_COMMAND=$(cat previous) ./release.sh
 ~~~
 
 앱 이미지는 서버에 현재와 직전 버전만 유지한다. DB는 같은 서버의 단일 볼륨이므로 운영 데이터 도입 전 외부 백업 및 복구 검증이 필요하다.
+
+## 공연 포스터
+
+API가 기획자 권한과 이미지 형식(JPEG·PNG·WebP, 최대 500KB 및 1,600만 화소)을 확인하고 서울 리전 공용 S3 버킷 `seungjuh`에 업로드한다. DB에는 `https://storage.seungjuh.com/<prefix>/posters/<sha256>.<ext>` 주소만 저장한다. 기존 Base64 포스터는 다음 저장 시 업로드한다.
+
+- 로컬: [환경 변수 예시](../apps/api/.env.example)를 참고해 API 환경에 `POSTER_ENV=local`과 `POSTER_S3_ACCESS_KEY_ID`, `POSTER_S3_SECRET_ACCESS_KEY`를 설정한다. 쓰기 범위는 `seatflow-local/posters/*`이다.
+- 운영: [Compose](compose.yaml)가 API에만 `POSTER_ENV=production`과 서버의 `~/seatflow/posters.env`(권한 600)에 있는 두 키를 전달한다. 쓰기 범위는 `seatflow/posters/*`이다.
+- 두 IAM 사용자는 각자 지정한 경로의 HTTPS `s3:PutObject`만 허용한다. 서버에서 키를 교체하면 API 컨테이너를 다시 생성한다. 브라우저나 GitHub 저장소에는 키를 넣지 않는다.
+- 같은 파일은 같은 키를 사용한다. 여러 공연이 같은 파일을 참조할 수 있어 포스터 제거·교체 시 객체를 삭제하지 않는다. 비공개 공연이라도 포스터 URL 자체는 공개 CDN에서 접근 가능하다.
+- CI의 기획자 테스트는 로컬 S3 대역과 브라우저 CDN 응답을 사용하며 AWS 계정이 필요 없다.
