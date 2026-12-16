@@ -212,3 +212,20 @@
     grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
   }
 }
+.studio .queueControl {
+  margin: 12px 0;
+  padding: 12px;
+  background: #eff8f5;
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.studio .queueControl :is(p, strong) {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.studio .queueControl strong {
+  color: #007561;
+}

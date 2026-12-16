@@ -39,6 +39,7 @@ type Order = {
   refundFailed: boolean;
 };
 type Show = {
+  queueLimit: number;
   id: string;
   startsAt: string;
   opensAt: string;
@@ -69,6 +70,7 @@ export type Run = (
       | "visibility"
       | "schedule"
       | "pause"
+      | "queue"
       | "assign"
       | "layout";
     id?: string;
@@ -230,6 +232,71 @@ function Details({ item, run }: { item?: EventInfo; run: Run }) {
     </form>
   );
 }
+function QueueControl({
+  item,
+  show,
+  run,
+}: {
+  item: EventInfo;
+  show: Show;
+  run: Run;
+}) {
+  const stats = useQuery({
+    queryKey: ["queueStats", show.id, show.queueLimit],
+    queryFn: () =>
+      api<{ waiting: number; active: number; limit: number }>(
+        "admin/showtimes/" + show.id + "/queue",
+      ),
+    enabled: !!show.queueLimit,
+    refetchInterval: 5000,
+    retry: false,
+    gcTime: 0,
+  });
+  return (
+    <form
+      className="queueControl"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run({
+          action: "queue",
+          id: item.id,
+          showId: show.id,
+          limit: Number(new FormData(e.currentTarget).get("limit")),
+        });
+      }}
+    >
+      <label>
+        대기열 동시 입장 인원
+        <input
+          key={show.queueLimit}
+          type="number"
+          name="limit"
+          required
+          min={0}
+          max={500}
+          defaultValue={show.queueLimit}
+        />
+      </label>
+      <button>대기열 설정</button>
+      <p>0명은 대기 없이 바로 예매합니다.</p>
+      {!!show.queueLimit && (
+        <strong>
+          {stats.isError
+            ? "대기 현황 조회 실패"
+            : stats.data
+              ? "대기 " +
+                stats.data.waiting +
+                "명 · 입장 " +
+                stats.data.active +
+                " / " +
+                stats.data.limit +
+                "명"
+              : "현황 확인 중…"}
+        </strong>
+      )}
+    </form>
+  );
+}
 function Schedule({
   item,
   layouts,
@@ -260,6 +327,7 @@ function Schedule({
             <p>
               판매 {time(s.opensAt)} ~ {time(s.closesAt ?? s.startsAt)}
             </p>
+            <QueueControl item={item} show={s} run={run} />
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -447,6 +515,13 @@ function Panel() {
             break;
           case "schedule":
             toast("새로운 회차가 추가되었습니다.");
+            break;
+          case "queue":
+            toast(
+              body.limit
+                ? "대기열 설정을 저장했습니다."
+                : "대기열을 해제했습니다.",
+            );
             break;
           case "assign":
             toast(
