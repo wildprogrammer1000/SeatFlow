@@ -39,7 +39,7 @@ function setCookie(res: ResponseHeaders, value: string) {
     `sf_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${value ? 28800 : 0}${process.env.COOKIE_SECURE === "true" ? "; Secure" : ""}`,
   );
 }
-function sessionId(cookie = "") {
+export function sessionId(cookie = "") {
   return digest(
     cookie.match(/(?:^|;\s*)sf_session=([a-f0-9]{64})(?:;|$)/)?.[1] ?? "",
   );
@@ -400,9 +400,10 @@ export class CatalogController {
     @Headers("cookie") cookie: string,
   ) {
     const user = await authorize(cookie, "AUDIENCE");
-    return withShow(db, id, async (tx, serverNow) => {
+    return withShow(db, id, async (tx, serverNow, _show, apply) => {
       const result = await receipt(
         tx,
+        apply,
         user.id,
         id,
         typeof booking === "string" ? booking : undefined,
@@ -436,6 +437,8 @@ export class CatalogController {
         serverNow,
         hold: await mine(tx, id, user.id),
         receipt: result,
+        revision: show.revision,
+        closesAt: show.closesAt ?? show.startsAt,
         plan: show.layout.plan,
         performanceId: show.performanceId,
         seats,

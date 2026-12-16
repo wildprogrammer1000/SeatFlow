@@ -30,7 +30,11 @@ const api = fork("src/main.ts", [], {
     ...process.env,
     PORT: "0",
     NODE_ENV: "test",
-    TEST_HOLD_SECONDS: browser ? "10" : "2",
+    TEST_HOLD_SECONDS: process.argv.includes("--live")
+      ? "6"
+      : browser
+        ? "10"
+        : "2",
   },
 });
 try {
@@ -47,9 +51,11 @@ try {
     browser ? process.execPath : "pnpm",
     browser
       ? [
-          process.argv.includes("--studio")
-            ? "tests/studio.browser.mjs"
-            : "tests/holds.browser.mjs",
+          process.argv.includes("--live")
+            ? "tests/live.browser.mjs"
+            : process.argv.includes("--studio")
+              ? "tests/studio.browser.mjs"
+              : "tests/holds.browser.mjs",
         ]
       : ["exec", "vitest", "run"],
     {

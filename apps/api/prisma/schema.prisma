@@ -120,6 +120,7 @@ model Performance {
 }
 
 model Showtime {
+  revision      Int           @default(0)
   closesAt      DateTime?
   paused        Boolean       @default(false)
   id            String        @id

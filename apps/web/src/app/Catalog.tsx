@@ -519,7 +519,7 @@ function Catalog({ events, event }: Initial) {
     initialData: event?.id === id ? event : undefined,
     queryFn: () => api<EventInfo>("performances/" + encodeURIComponent(id!)),
     enabled: !!id,
-    refetchInterval: 30000,
+    refetchInterval: step === "seats" ? false : 30000,
   });
   const item = detail.data;
   const active = item?.shows.find((s) => s.id === sid);
@@ -717,7 +717,6 @@ function Catalog({ events, event }: Initial) {
                 userId={me.data.id}
                 endsAt={Date.parse(active.startsAt) + item.minutes * 60000}
                 showId={active.id}
-                remaining={active.remaining}
                 booking={params.get("booking")}
                 seatUrl={detailUrl + "&step=seats"}
               />

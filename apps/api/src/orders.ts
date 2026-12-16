@@ -7,7 +7,7 @@ import {
 import { Prisma, PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { clock, mine, withShow } from "./holds";
+import { type ApplySeats, clock, mine, withShow } from "./holds";
 
 type Tx = Prisma.TransactionClient;
 const fields = {
@@ -30,7 +30,12 @@ const payment = z.object({
 });
 
 // Only a known processor result changes inventory. checkBy merely changes the message.
-async function settle(tx: Tx, showtimeId: string, holdId: string) {
+async function settle(
+  tx: Tx,
+  apply: ApplySeats,
+  showtimeId: string,
+  holdId: string,
+) {
   const order = await tx.order.findUniqueOrThrow({
     where: { holdId },
     select: { ...fields, resultAt: true, scenario: true },
@@ -40,16 +45,16 @@ async function settle(tx: Tx, showtimeId: string, holdId: string) {
     const approved = order.scenario === "APPROVE" || order.scenario === "DELAY";
     if (!approved && order.scenario !== "DECLINE")
       throw new ConflictException("결제 결과를 확인 중입니다.");
-    const changed = await tx.showSeat.updateMany({
-      where: {
+    const changed = await apply(
+      {
         id: { in: order.items.map((i) => i.showSeatId) },
         showtimeId,
         status: "HELD",
         holds: { some: { holdId } },
       },
-      data: { status: approved ? "SOLD" : "AVAILABLE" },
-    });
-    if (!changed.count || changed.count !== order.items.length)
+      approved ? "SOLD" : "AVAILABLE",
+    );
+    if (!changed.length || changed.length !== order.items.length)
       throw new ConflictException("좌석 정보를 확인 중입니다.");
     if (approved) {
       for (const item of order.items)
@@ -74,6 +79,7 @@ async function settle(tx: Tx, showtimeId: string, holdId: string) {
 // Called inside the same show lock as the inventory snapshot.
 export async function receipt(
   tx: Tx,
+  apply: ApplySeats,
   userId: string,
   showtimeId: string,
   booking?: string,
@@ -85,7 +91,7 @@ export async function receipt(
     },
     select: { holdId: true },
   });
-  return order ? settle(tx, showtimeId, order.holdId) : null;
+  return order ? settle(tx, apply, showtimeId, order.holdId) : null;
 }
 
 export async function checkout(
@@ -146,7 +152,9 @@ export async function checkout(
       "결제 시간이 만료되었습니다. 좌석을 다시 선택하세요.",
     );
   // Persist acceptance separately so an interruption can be recovered without charging again.
-  return withShow(db, showtimeId, (tx) => settle(tx, showtimeId, holdId));
+  return withShow(db, showtimeId, (tx, _now, _show, apply) =>
+    settle(tx, apply, showtimeId, holdId),
+  );
 }
 
 export async function reconcile(db: PrismaClient) {
@@ -155,7 +163,9 @@ export async function reconcile(db: PrismaClient) {
   >`SELECT h."showtimeId",o."holdId" FROM "Order" o JOIN "Hold" h ON o."holdId"=h.id WHERE o.status='PENDING' AND o."resultAt"<=clock_timestamp() ORDER BY o."resultAt" LIMIT 50`;
   for (const { showtimeId, holdId } of due) {
     try {
-      await withShow(db, showtimeId, (tx) => settle(tx, showtimeId, holdId));
+      await withShow(db, showtimeId, (tx, _now, _show, apply) =>
+        settle(tx, apply, showtimeId, holdId),
+      );
     } catch (error) {
       console.error("결제 재확인 실패", error);
     }

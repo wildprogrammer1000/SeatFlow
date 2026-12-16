@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { io } from "socket.io-client";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
@@ -16,7 +17,14 @@ type Seat = {
   status: "AVAILABLE" | "HELD" | "SOLD";
 };
 type Hold = { id: string; expiresAt: string; seatIds: string[] };
+type Delta = {
+  showId: string;
+  revision: number;
+  changes: Pick<Seat, "id" | "status">[];
+};
 type Snapshot = {
+  revision: number;
+  closesAt: string;
   serverNow: string;
   hold: Hold | null;
   receipt: {
@@ -50,14 +58,12 @@ export default function SeatPicker({
   showId,
   booking,
   seatUrl,
-  remaining,
   userId,
 }: {
   endsAt: number;
   showId: string;
   booking: string | null;
   seatUrl: string;
-  remaining: number;
   userId: string;
 }) {
   const client = useQueryClient();
@@ -72,6 +78,9 @@ export default function SeatPicker({
   const [now, setNow] = useState(0);
   const [away, setAway] = useState(false);
   const requestKey = useRef<string | null>(null);
+  const [connection, setConnection] = useState<
+    "connecting" | "live" | "fallback"
+  >("connecting");
   const inventory = useQuery({
     queryKey: ["inventory", userId, showId, booking],
     queryFn: async ({ signal }) => {
@@ -96,16 +105,123 @@ export default function SeatPicker({
     },
     refetchInterval: (query) => {
       const order = query.state.data?.receipt;
-      return !order ? 3000 : order.status === "PENDING" ? 1000 : false;
+      if (order) return order.status === "PENDING" ? 1000 : false;
+      return connection === "live" && !query.state.error ? false : 3000;
     },
     refetchOnWindowFocus: "always",
     gcTime: 0,
   });
   const { data, refetch } = inventory;
-  useEffect(() => {
-    if (data && remaining !== data.remaining)
+  // Reconcile the summary on exit, not once per seat event.
+  useEffect(
+    () => () => {
       void client.invalidateQueries({ queryKey: ["event"] });
-  }, [client, remaining, data?.remaining]);
+    },
+    [client, showId],
+  );
+  const watching = !!data && !data.receipt;
+  useEffect(() => {
+    if (!watching) return;
+    const key = ["inventory", userId, showId, booking];
+    type Cached = Snapshot & { anchor: number };
+    setConnection("connecting");
+    const socket = io({
+      path: "/api/live",
+      addTrailingSlash: false,
+      transports: ["websocket"],
+      auth: { showId },
+      timeout: 4000,
+    });
+    let reconnect = false,
+      disposed = false,
+      syncing = false,
+      high = 0;
+    let watchdog: ReturnType<typeof setTimeout> = setTimeout(fallback, 6000);
+    function fallback() {
+      reconnect = true;
+      setConnection("fallback");
+    }
+    async function refresh() {
+      if (syncing || disposed) return;
+      syncing = true;
+      try {
+        const snapshot = await refetch({ cancelRefetch: false });
+        // A request started before a gap may still be in flight.
+        if (!disposed && snapshot.data && snapshot.data.revision < high)
+          await refetch({ cancelRefetch: false });
+      } finally {
+        syncing = false;
+      }
+    }
+    socket.on("disconnect", fallback);
+    socket.on("connect_error", fallback);
+    socket.on(
+      "head",
+      ({ showId: id, revision }: Pick<Delta, "showId" | "revision">) => {
+        if (id !== showId) return;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(fallback, 12000);
+        high = Math.max(high, revision);
+        const current = client.getQueryData<Cached>(key);
+        if (reconnect || !current || current.revision < high) void refresh();
+        reconnect = false;
+        setConnection("live");
+      },
+    );
+    socket.on("seats", ({ showId: id, revision, changes }: Delta) => {
+      const current = client.getQueryData<Cached>(key);
+      if (id !== showId || !current || revision <= current.revision) return;
+      high = Math.max(high, revision);
+      if (client.isMutating({ mutationKey: ["seats", showId] })) {
+        if (client.isFetching({ queryKey: key })) void refresh();
+        return; // onSettled reloads private state
+      }
+      if (
+        revision !== current.revision + 1 ||
+        !changes.length ||
+        client.isFetching({ queryKey: key }) ||
+        current.hold?.seatIds.some((id) => changes.some((c) => c.id === id))
+      ) {
+        void refresh();
+        return;
+      }
+      const updates = new Map(changes.map((c) => [c.id, c.status]));
+      let remaining = current.remaining;
+      const seats = current.seats.map((seat) => {
+        const status = updates.get(seat.id);
+        if (!status || status === seat.status) return seat;
+        remaining +=
+          Number(status === "AVAILABLE") - Number(seat.status === "AVAILABLE");
+        return { ...seat, status };
+      });
+      const status =
+        current.status === "OPEN" &&
+        !remaining &&
+        !seats.some((s) => s.status === "HELD")
+          ? "SOLD_OUT"
+          : current.status;
+      client.setQueryData<Cached>(key, {
+        ...current,
+        revision,
+        remaining,
+        seats,
+        status,
+      });
+    });
+    return () => {
+      disposed = true;
+      clearTimeout(watchdog);
+      socket.removeAllListeners();
+      socket.disconnect();
+    };
+  }, [watching, client, userId, showId, booking, refetch]);
+  useEffect(() => {
+    if (!data?.closesAt || data.status !== "OPEN") return;
+    const ms = Date.parse(data.closesAt) - Date.parse(data.serverNow);
+    if (ms < 0 || ms > 2147483500) return;
+    const timer = setTimeout(() => void refetch(), ms + 50);
+    return () => clearTimeout(timer);
+  }, [data?.closesAt, data?.serverNow, data?.status, refetch]);
   const receipt = data?.receipt;
   const hold = receipt ? null : data?.hold;
   const seats = data?.seats ?? [];
@@ -146,6 +262,7 @@ export default function SeatPicker({
     );
   }
   const action = useMutation({
+    mutationKey: ["seats", showId],
     mutationFn: async (op: Operation) => {
       const url =
         op === "reserve"
@@ -222,12 +339,12 @@ export default function SeatPicker({
     window.scrollTo(0, 0);
   }, [hold?.id, receipt?.id]);
   useEffect(() => {
-    if (!data || data.hold || data.receipt) return;
+    if (!data || data.hold || data.receipt || action.isPending) return;
     const taken = data.seats
       .filter((s) => picked.includes(s.id) && s.status !== "AVAILABLE")
       .map((s) => s.id);
     if (taken.length) conflict(taken, data.seats);
-  }, [data, picked]);
+  }, [data, picked, action.isPending]);
   useEffect(() => {
     if (!deadline) return;
     const tick = () => setNow(performance.now());
@@ -262,7 +379,7 @@ export default function SeatPicker({
       </button>
     );
   if (!data) return <p>좌석을 불러오는 중…</p>;
-  const busy = action.isPending || away;
+  const busy = action.isPending || away || (!hold && data.status !== "OPEN");
   function toggle(id: string) {
     if (picked.length >= 4 && !picked.includes(id)) {
       notify("한 회차에 최대 4석까지 선택할 수 있습니다.");
@@ -491,6 +608,17 @@ export default function SeatPicker({
             {data.remaining} / {data.total}석 남음
           </span>
         </h3>
+        <p className="liveState" role="status" data-sync={connection}>
+          {data.status === "CLOSED"
+            ? "판매가 중지되었거나 마감되었습니다."
+            : data.status === "SOLD_OUT"
+              ? "모든 좌석이 판매되었습니다."
+              : connection === "fallback"
+                ? "실시간 연결이 불안정해 좌석을 주기적으로 확인하고 있습니다."
+                : connection === "live"
+                  ? "실시간 좌석 현황"
+                  : "좌석 현황 연결 중…"}
+        </p>
         <div className="stage">STAGE</div>
         {data.plan ? (
           <PlanMap
