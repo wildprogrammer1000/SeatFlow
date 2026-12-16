@@ -168,29 +168,31 @@ export async function acquire(
     )
     .digest("hex");
   return withShow(db, showtimeId, async (tx, now, show, apply) => {
-    if (
-      !(await tx.performance.findUnique({
-        where: { id: show.performanceId, visible: true, deleted: false },
-        select: { id: true },
-      })) ||
-      show.paused ||
-      now < show.opensAt ||
-      now >= show.startsAt
-    )
+    if (show.paused || now < show.opensAt || now >= show.startsAt)
       throw new ConflictException("판매 중인 회차가 아닙니다.");
-    if (
-      await tx.order.findFirst({
-        where: { status: "PENDING", hold: { userId, showtimeId } },
-        select: { id: true },
-      })
-    )
+    // One round trip under the show lock instead of four sequential reads.
+    const [state] = await tx.$queryRaw<
+      {
+        visible: boolean;
+        pending: boolean;
+        expired: boolean;
+        active: boolean;
+      }[]
+    >`
+      SELECT EXISTS(SELECT 1 FROM "Performance" WHERE id=${show.performanceId} AND visible AND NOT deleted) AS visible,
+        EXISTS(SELECT 1 FROM "Hold" h JOIN "Order" o ON o."holdId"=h.id
+          WHERE h."userId"=${userId} AND h."showtimeId"=${showtimeId} AND o.status='PENDING') AS pending,
+        EXISTS(SELECT 1 FROM "Hold" WHERE id=${id} AND status<>'ACTIVE') AS expired,
+        EXISTS(SELECT 1 FROM "Hold" WHERE "userId"=${userId} AND "showtimeId"=${showtimeId} AND status='ACTIVE') AS active`;
+    if (!state?.visible)
+      throw new ConflictException("판매 중인 회차가 아닙니다.");
+    if (state.pending)
       throw new ConflictException("진행 중인 결제 결과를 먼저 확인하세요.");
-    const prior = await tx.hold.findUnique({ where: { id } });
-    if (prior && prior.status !== "ACTIVE")
+    if (state.expired)
       throw new GoneException(
         "예매 시간이 지났습니다. 좌석을 다시 선택하세요.",
       );
-    const active = await mine(tx, showtimeId, userId);
+    const active = state.active ? await mine(tx, showtimeId, userId) : null;
     if (active) {
       if (
         active.seatIds.length === ids.length &&
@@ -205,6 +207,13 @@ export async function acquire(
     });
     if (seats.length !== ids.length)
       throw new BadRequestException("해당 회차의 좌석이 아닙니다.");
+    const unavailable = seats.filter((s) => s.status !== "AVAILABLE");
+    if (unavailable.length)
+      throw new ConflictException({
+        code: "SEAT_CONFLICT",
+        message: "다른 좌석을 선택하세요.",
+        conflicts: unavailable.map((s) => s.id).sort(),
+      });
     const held = await apply({ id: { in: ids }, status: "AVAILABLE" }, "HELD");
     const conflicts = ids.filter((id) => !held.some((s) => s.id === id));
     if (conflicts.length)
