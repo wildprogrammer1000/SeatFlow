@@ -14,8 +14,7 @@ import { expireDue } from "./holds";
 import { sessionId, db, CatalogController } from "./catalog";
 import { reconcile } from "./orders";
 import { seedSeats } from "./seed";
-import Redis from "ioredis";
-const redis = new Redis(process.env.REDIS_URL!);
+import { redis } from "./queue";
 @Controller()
 class AppController {
   @Get("health") async health() {

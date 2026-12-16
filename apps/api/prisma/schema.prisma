@@ -120,6 +120,8 @@ model Performance {
 }
 
 model Showtime {
+  queueLimit    Int           @default(0)
+  queueEpoch    Int           @default(0)
   revision      Int           @default(0)
   closesAt      DateTime?
   paused        Boolean       @default(false)

@@ -5,6 +5,7 @@ import {
   GoneException,
   NotFoundException,
 } from "@nestjs/common";
+import { requirePass } from "./queue";
 import { committed } from "./live";
 import { Inventory, Prisma, PrismaClient } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
@@ -34,6 +35,10 @@ export type ApplySeats = (
   status: Inventory,
 ) => Promise<{ id: string }[]>;
 type Schedule = {
+  id: string;
+  queueLimit: number;
+  queueEpoch: number;
+  lockMs: number;
   paused: boolean;
   performanceId: string;
   opensAt: Date;
@@ -77,7 +82,13 @@ export async function withShow<T>(
   const result = await db.$transaction(async (tx) => {
     const [show] = await tx.$queryRaw<
       Schedule[]
-    >`SELECT s."opensAt",COALESCE(s."closesAt",s."startsAt") AS "startsAt",s.paused,s."performanceId" FROM "Showtime" s WHERE s.id=${showtimeId} FOR UPDATE OF s`;
+    >`WITH locked AS MATERIALIZED (SELECT s.id,s."queueLimit",s."queueEpoch",s."opensAt",COALESCE(s."closesAt",s."startsAt") AS "startsAt",s.paused,s."performanceId" FROM "Showtime" s WHERE s.id=${showtimeId} FOR UPDATE OF s) SELECT locked.*, (extract(epoch from clock_timestamp()-statement_timestamp())*1000)::float8 AS "lockMs" FROM locked`;
+    if (
+      show &&
+      process.env.NODE_ENV === "test" &&
+      process.env.LOAD_METRICS === "1"
+    )
+      process.send?.({ lockMs: show.lockMs });
     if (!show) throw new NotFoundException("회차를 찾을 수 없습니다.");
     const apply: ApplySeats = async (where, status) => {
       const rows = await tx.showSeat.updateManyAndReturn({
@@ -199,6 +210,7 @@ export async function acquire(
         return { hold: active, serverNow: now };
       throw new ConflictException("진행 중인 예매가 있습니다.");
     }
+    await requirePass(show, userId);
     const seats = await tx.showSeat.findMany({
       where: { id: { in: ids }, showtimeId },
       select: { id: true, status: true },
