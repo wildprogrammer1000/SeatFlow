@@ -1,4 +1,8 @@
 limit_req_zone $binary_remote_addr zone=seatflow_auth:1m rate=12r/m;
+limit_req_zone $binary_remote_addr zone=seatflow_api:1m rate=12r/s;
+limit_req_zone $binary_remote_addr zone=seatflow_write:1m rate=3r/s;
+limit_req_zone $binary_remote_addr zone=seatflow_live:1m rate=2r/s;
+limit_conn_zone $binary_remote_addr zone=seatflow_sockets:1m;
 server {
     listen 80;
     server_name seatflow.seungjuh.com;
@@ -13,11 +17,17 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy same-origin always;
+    limit_req_status 429;
+    limit_conn_status 429;
+    client_body_timeout 15s;
+    client_max_body_size 128k;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto https;
     proxy_set_header X-Forwarded-For $remote_addr;
     location = /api/live {
+        limit_conn seatflow_sockets 12;
+        limit_req zone=seatflow_live burst=8 nodelay;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -26,9 +36,23 @@ server {
         proxy_read_timeout 75s;
         proxy_pass http://127.0.0.1:13200;
     }
-    location ~ ^/api/auth/(login|signup)/?$ {
+    location ~* ^/api/auth/(login|signup|password|check-username)/?$ {
         limit_req zone=seatflow_auth burst=6 nodelay;
-        limit_req_status 429;
+        proxy_pass http://127.0.0.1:13200;
+    }
+    # Studio includes the base64 poster; keep its limit aligned with Nest.
+    location ~* ^/api/admin/studio/?$ {
+        client_max_body_size 5m;
+        limit_req zone=seatflow_write burst=8 nodelay;
+        proxy_pass http://127.0.0.1:13200;
+    }
+    location ~* ^/api/(holds/|seats/|staff/.+/admit|orders/.+/cancel|showtimes/[^/]+/holds) {
+        limit_req zone=seatflow_write burst=8 nodelay;
+        proxy_pass http://127.0.0.1:13200;
+    }
+    # Queue heartbeats and fallback polling share the read budget.
+    location /api/ {
+        limit_req zone=seatflow_api burst=24 nodelay;
         proxy_pass http://127.0.0.1:13200;
     }
     location / { proxy_pass http://127.0.0.1:13200; }
