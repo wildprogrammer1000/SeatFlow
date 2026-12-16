@@ -26,6 +26,7 @@
     "rxjs": "latest",
     "sharp": "^0.35.6",
     "socket.io": "latest",
+    "stripe": "^23.3.0",
     "zod": "latest"
   },
   "devDependencies": {

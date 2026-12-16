@@ -180,29 +180,39 @@ model HoldItem {
 }
 
 model Order {
-  createdAt     DateTime?   @default(now())
-  resolvedAt    DateTime?
-  checkBy       DateTime?
-  resultAt      DateTime?
-  scenario      String      @default("APPROVE")
-  paymentMethod String      @default("CARD")
-  id            String      @id @default(cuid())
-  holdId        String      @unique
-  hold          Hold        @relation(fields: [holdId], references: [id])
-  requestKey    String      @unique
-  status        OrderStatus @default(PENDING)
-  amount        Int
-  items         OrderItem[]
+  provider          String      @default("MOCK")
+  paymentId         String?     @unique
+  refundKey         String?
+  refundId          String?     @unique
+  refundRequestedAt DateTime?
+  refundedAt        DateTime?
+  refundFailed      Boolean     @default(false)
+  createdAt         DateTime?   @default(now())
+  resolvedAt        DateTime?
+  checkBy           DateTime?
+  resultAt          DateTime?
+  scenario          String      @default("APPROVE")
+  paymentMethod     String      @default("CARD")
+  id                String      @id @default(cuid())
+  holdId            String      @unique
+  hold              Hold        @relation(fields: [holdId], references: [id])
+  requestKey        String      @unique
+  status            OrderStatus @default(PENDING)
+  amount            Int
+  items             OrderItem[]
 
   @@index([status, resultAt])
 }
 
 model OrderItem {
-  ticketId   String?  @unique
+  usedAt     DateTime?
+  usedBy     String?
+  voidedAt   DateTime?
+  ticketId   String?   @unique
   orderId    String
-  order      Order    @relation(fields: [orderId], references: [id])
+  order      Order     @relation(fields: [orderId], references: [id])
   showSeatId String
-  showSeat   ShowSeat @relation(fields: [showSeatId], references: [id])
+  showSeat   ShowSeat  @relation(fields: [showSeatId], references: [id])
   price      Int
 
   @@id([orderId, showSeatId])

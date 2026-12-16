@@ -19,21 +19,23 @@ export async function generateMetadata({
   const filtered = !!(params.q || params.date || params.showtime);
   const event = id && !privateView ? await performanceById(id) : undefined;
   const title =
-    step === "profile"
-      ? "마이페이지"
-      : step === "history"
-        ? "예매 내역"
-        : step === "tickets"
-          ? "내 티켓"
-          : privateView
-            ? "공연 예매"
-            : event
-              ? event.title + " · 공연 정보 및 예매"
-              : id
-                ? "공연 상세"
-                : filtered
-                  ? "공연 검색"
-                  : "공연 찾기 · 좌석 예매";
+    step === "gate"
+      ? "입장 관리"
+      : step === "profile"
+        ? "마이페이지"
+        : step === "history"
+          ? "예매 내역"
+          : step === "tickets"
+            ? "내 티켓"
+            : privateView
+              ? "공연 예매"
+              : event
+                ? event.title + " · 공연 정보 및 예매"
+                : id
+                  ? "공연 상세"
+                  : filtered
+                    ? "공연 검색"
+                    : "공연 찾기 · 좌석 예매";
   const description = privateView
     ? "SeatFlow에서 예매 정보를 확인하세요."
     : event
