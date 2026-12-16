@@ -25,6 +25,12 @@ try {
 }
 if (process.argv.includes("--reset-only")) process.exit(0);
 
+process.env.STRIPE_TEST_SECRET_KEY = "";
+process.env.STRIPE_TEST_WEBHOOK_SECRET = "";
+const operations = process.argv.includes("--operations");
+const fixture = operations
+  ? await (await import("./tests/stripe-fixture.mjs")).paymentFixture()
+  : null;
 const browser = process.argv.includes("--browser");
 // Exercise the real S3 request without touching the shared bucket or using AWS keys.
 const storage = createServer(async (req, res) => {
@@ -74,11 +80,13 @@ try {
     browser ? process.execPath : "pnpm",
     browser
       ? [
-          process.argv.includes("--live")
-            ? "tests/live.browser.mjs"
-            : process.argv.includes("--studio")
-              ? "tests/studio.browser.mjs"
-              : "tests/holds.browser.mjs",
+          operations
+            ? "tests/operations.browser.mjs"
+            : process.argv.includes("--live")
+              ? "tests/live.browser.mjs"
+              : process.argv.includes("--studio")
+                ? "tests/studio.browser.mjs"
+                : "tests/holds.browser.mjs",
         ]
       : ["exec", "vitest", "run"],
     {
@@ -91,5 +99,6 @@ try {
   process.exitCode = code ?? 1;
 } finally {
   api.kill();
+  fixture?.close();
   storage.close();
 }

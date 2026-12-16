@@ -41,6 +41,7 @@ jobs:
           pnpm test:holds
           pnpm test:studio
           pnpm test:live
+          pnpm test:operations
       - if: always()
         run: pnpm infra:down
 

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import "./catalog.css";
 import dynamic from "next/dynamic";
+const Gate = dynamic(() => import("./Gate"), { ssr: false });
 const SeatPicker = dynamic(() => import("./SeatPicker"), {
   ssr: false,
   loading: () => <p role="status">좌석을 불러오는 중…</p>,
@@ -339,7 +340,9 @@ function Status({ show }: { show: Show }) {
   return <span className={"badge " + show.status}>{labels[show.status]}</span>;
 }
 type Booking = {
-  status: "PENDING" | "FAILED" | "PAID";
+  status: "PENDING" | "FAILED" | "PAID" | "REFUND_PENDING" | "CANCELED";
+  used: number;
+  refundFailed: boolean;
   ended: boolean;
   labels: string[];
   paymentMethod: string;
@@ -366,6 +369,10 @@ function Tickets({ userId, history }: { userId: string; history: boolean }) {
     router.replace("/?" + next, { scroll: false });
   }
   function status(t: Booking) {
+    if (t.status === "CANCELED") return "취소 완료";
+    if (t.status === "REFUND_PENDING") return "환불 확인 중";
+    if (t.used) return t.used === t.count ? "입장 완료" : "일부 입장";
+    if (t.refundFailed) return "환불 실패";
     return t.status === "FAILED"
       ? "승인 거절"
       : t.status === "PENDING"
@@ -378,7 +385,11 @@ function Tickets({ userId, history }: { userId: string; history: boolean }) {
     queryKey: [path, userId],
     queryFn: () => api<Booking[]>(path),
     refetchInterval: (q) =>
-      q.state.data?.some((t) => t.status === "PENDING") ? 1000 : 30000,
+      q.state.data?.some((t) =>
+        ["PENDING", "REFUND_PENDING"].includes(t.status),
+      )
+        ? 1000
+        : 30000,
     gcTime: 0,
   });
   if (tickets.isPending) return <p>티켓을 불러오는 중…</p>;
@@ -422,11 +433,19 @@ function Tickets({ userId, history }: { userId: string; history: boolean }) {
               onChange={(e) => filter("state", e.target.value)}
             >
               <option value="">전체</option>
-              {["예매 완료", "공연 종료", "결제 확인 중", "승인 거절"].map(
-                (v) => (
-                  <option key={v}>{v}</option>
-                ),
-              )}
+              {[
+                "예매 완료",
+                "공연 종료",
+                "결제 확인 중",
+                "승인 거절",
+                "환불 확인 중",
+                "취소 완료",
+                "환불 실패",
+                "일부 입장",
+                "입장 완료",
+              ].map((v) => (
+                <option key={v}>{v}</option>
+              ))}
             </select>
           </label>
           <Link replace href="/?step=history">
@@ -556,6 +575,11 @@ function Catalog({ events, event }: Initial) {
             SeatFlow
           </Link>
           <nav>
+            {me.data?.role === "STAFF" && (
+              <Link className="studioLink" href="/?step=gate">
+                입장 관리
+              </Link>
+            )}
             {me.data?.role === "ORGANIZER" && (
               <Link className="studioLink" href="/admin">
                 공연 관리
@@ -572,7 +596,13 @@ function Catalog({ events, event }: Initial) {
         </div>
       </header>
       <div className="content">
-        {accountPage ? (
+        {step === "gate" ? (
+          me.data?.role === "STAFF" ? (
+            <Gate />
+          ) : (
+            <p>입장 담당자로 로그인해 주세요.</p>
+          )
+        ) : accountPage ? (
           <section>
             <Link className="return" href="/">
               <ArrowLeft />

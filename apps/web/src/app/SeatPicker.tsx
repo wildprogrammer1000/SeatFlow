@@ -8,6 +8,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { Timer, CheckCircle2, CreditCard, Smartphone } from "lucide-react";
 
+import { api } from "./accountApi";
 import PlanMap, { type Point } from "./PlanMap";
 type Seat = {
   id: string;
@@ -23,19 +24,29 @@ type Delta = {
   changes: Pick<Seat, "id" | "status">[];
 };
 type Snapshot = {
+  provider: string;
   revision: number;
   closesAt: string;
   serverNow: string;
+  startsAt: string;
   hold: Hold | null;
   receipt: {
     id: string;
     holdId: string;
-    status: "PAID" | "PENDING" | "FAILED";
+    status: "PAID" | "PENDING" | "FAILED" | "REFUND_PENDING" | "CANCELED";
+    provider: string;
+    refundFailed: boolean;
+    refundedAt: string | null;
     checkBy: string | null;
     resolvedAt: string | null;
     paymentMethod: string;
     amount: number;
-    items: { showSeatId: string; ticketId: string | null; price: number }[];
+    items: {
+      showSeatId: string;
+      ticketId: string | null;
+      usedAt: string | null;
+      price: number;
+    }[];
   } | null;
   plan: Point[] | null;
   seats: Seat[];
@@ -83,12 +94,16 @@ export default function SeatPicker({
   >("connecting");
   const inventory = useQuery({
     queryKey: ["inventory", userId, showId, booking],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, queryKey }) => {
+      const cached = client.getQueryData<Snapshot>(queryKey);
+      const order = cached?.receipt;
       const before = performance.now();
       const response = await fetch(
-        path +
-          "/seats" +
-          (booking ? "?booking=" + encodeURIComponent(booking) : ""),
+        order
+          ? "/api/orders/" + encodeURIComponent(order.id)
+          : path +
+              "/seats" +
+              (booking ? "?booking=" + encodeURIComponent(booking) : ""),
         {
           cache: "no-store",
           signal,
@@ -99,13 +114,23 @@ export default function SeatPicker({
           void client.invalidateQueries({ queryKey: ["me"] });
         throw Error("좌석을 불러오지 못했습니다.");
       }
-      const data: Snapshot = await response.json();
+      const body = await response.json();
+      const data: Snapshot = order
+        ? { ...cached, receipt: body.receipt, serverNow: body.serverNow }
+        : body;
       const anchor = (performance.now() + before) / 2;
       return { ...data, anchor };
     },
     refetchInterval: (query) => {
       const order = query.state.data?.receipt;
-      if (order) return order.status === "PENDING" ? 1000 : false;
+      if (order)
+        return ["PENDING", "REFUND_PENDING"].includes(order.status)
+          ? 1500
+          : order.status === "PAID" &&
+              order.items.some((i) => !i.usedAt) &&
+              Date.parse(query.state.data!.serverNow) < endsAt
+            ? 10000
+            : false;
       return connection === "live" && !query.state.error ? false : 3000;
     },
     refetchOnWindowFocus: "always",
@@ -223,6 +248,13 @@ export default function SeatPicker({
     return () => clearTimeout(timer);
   }, [data?.closesAt, data?.serverNow, data?.status, refetch]);
   const receipt = data?.receipt;
+  const cancellation = useMutation({
+    mutationFn: (id: string) => api("orders/" + id + "/cancel", {}),
+    onSettled: async () => {
+      await refetch();
+      void client.invalidateQueries({ queryKey: ["list"] });
+    },
+  });
   const hold = receipt ? null : data?.hold;
   const seats = data?.seats ?? [];
   const ranges = new Map<string, [number, number]>();
@@ -395,6 +427,9 @@ export default function SeatPicker({
   if (receipt) {
     const pending = receipt.status === "PENDING";
     const paid = receipt.status === "PAID";
+    const refunding = receipt.status === "REFUND_PENDING",
+      canceled = receipt.status === "CANCELED";
+    const used = receipt.items.filter((i) => i.usedAt).length;
     const checking =
       receipt.checkBy &&
       Date.parse(data.serverNow) >= Date.parse(receipt.checkBy);
@@ -407,18 +442,24 @@ export default function SeatPicker({
           <Timer aria-hidden="true" />
         ) : null}
         <h2 role="status">
-          {paid
-            ? ended
-              ? "공연 종료"
-              : "예매가 완료되었습니다"
-            : pending
-              ? checking
-                ? "결제 결과 재확인 중"
-                : "결제 확인 중"
-              : "결제가 승인되지 않았습니다"}
+          {refunding
+            ? "환불 확인 중"
+            : canceled
+              ? "예매가 취소되었습니다"
+              : used === receipt.items.length
+                ? "입장 완료"
+                : paid
+                  ? ended
+                    ? "공연 종료"
+                    : "예매가 완료되었습니다"
+                  : pending
+                    ? checking
+                      ? "결제 결과 재확인 중"
+                      : "결제 확인 중"
+                    : "결제가 승인되지 않았습니다"}
         </h2>
         <p>
-          모의 결제 ·{" "}
+          {receipt.provider === "STRIPE" ? "Stripe 테스트 결제" : "모의 결제"} ·{" "}
           {receipt.paymentMethod === "CARD" ? "신용카드" : "간편결제"} ·{" "}
           {!paid && "요청 금액 "}
           {won(receipt.amount)}
@@ -434,14 +475,32 @@ export default function SeatPicker({
         <div className="reference">
           {paid ? "예매" : "주문"} 번호 <strong>{receipt.id}</strong>
         </div>
-        {!paid ? (
+        {refunding ? (
+          <p>환불 결과를 확인하고 있습니다. 확인 전까지 입장이 중지됩니다.</p>
+        ) : canceled ? (
+          <p>
+            {won(receipt.amount)} 전액 환불 완료 · 기존 티켓은 사용할 수
+            없습니다.
+            {receipt.refundedAt && (
+              <>
+                <br />
+                {new Date(receipt.refundedAt).toLocaleString("ko-KR", {
+                  timeZone: "Asia/Seoul",
+                })}
+              </>
+            )}
+          </p>
+        ) : !paid ? (
           <p>
             {pending
               ? "결과를 자동으로 확인합니다. 화면을 닫아도 예매 내역에서 확인할 수 있습니다."
               : "청구된 금액은 없습니다. 좌석을 다시 선택해 주세요."}
           </p>
         ) : (
-          !ended && <p>입장 시 좌석별 QR 코드를 보여 주세요.</p>
+          !ended &&
+          used < receipt.items.length && (
+            <p>입장 시 좌석별 QR 코드를 보여 주세요.</p>
+          )
         )}
         {receipt.items.map((item) => {
           const seat = seats.find((s) => s.id === item.showSeatId)!;
@@ -451,7 +510,7 @@ export default function SeatPicker({
                 {seat.grade}석 · {seat.label}
               </strong>
               <span>{won(item.price)}</span>
-              {paid && !ended && item.ticketId && (
+              {paid && !ended && !item.usedAt && item.ticketId && (
                 <div className="admissionCode">
                   <QRCodeSVG
                     value={item.ticketId}
@@ -463,11 +522,48 @@ export default function SeatPicker({
                   />
                 </div>
               )}
-              {item.ticketId && <small>티켓 번호 {item.ticketId}</small>}
+              {item.usedAt && (
+                <small>
+                  입장 완료 ·{" "}
+                  {new Date(item.usedAt).toLocaleString("ko-KR", {
+                    timeZone: "Asia/Seoul",
+                  })}
+                </small>
+              )}
+              {paid && !item.usedAt && !ended && item.ticketId && (
+                <small>티켓 번호 {item.ticketId}</small>
+              )}
             </div>
           );
         })}
-        {pending ? (
+        {receipt.refundFailed && (
+          <p role="alert">환불에 실패해 예매가 유지되었습니다.</p>
+        )}
+        {cancellation.isError && (
+          <p role="alert">{cancellation.error.message}</p>
+        )}
+        {paid &&
+          !used &&
+          Date.parse(data.serverNow) < Date.parse(data.startsAt) && (
+            <button
+              className="cancelOrder"
+              disabled={cancellation.isPending}
+              onClick={() => {
+                if (
+                  confirm(
+                    receipt.items.length +
+                      "매 모두 취소하고 " +
+                      won(receipt.amount) +
+                      "을 환불할까요?",
+                  )
+                )
+                  cancellation.mutate(receipt.id);
+              }}
+            >
+              {cancellation.isPending ? "취소 처리 중…" : "예매 전체 취소"}
+            </button>
+          )}
+        {refunding ? null : pending ? (
           <button
             className="primary"
             disabled={inventory.isFetching}
@@ -548,41 +644,48 @@ export default function SeatPicker({
           <div className="payment">
             <fieldset disabled={busy || !valid}>
               <legend>결제 수단</legend>
-              <div className="methods">
-                <label>
-                  <input
-                    type="radio"
-                    name="method"
-                    checked={method === "CARD"}
-                    onChange={() => setMethod("CARD")}
-                  />
-                  <CreditCard />
-                  신용카드
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="method"
-                    checked={method === "EASY"}
-                    onChange={() => setMethod("EASY")}
-                  />
-                  <Smartphone />
-                  간편결제
-                </label>
-              </div>
-              <label className="mockChoice">
-                모의 결제 결과
-                <select
-                  value={scenario}
-                  onChange={(e) => setScenario(e.target.value)}
-                >
-                  <option value="APPROVE">즉시 승인</option>
-                  <option value="DECLINE">승인 거절</option>
-                  <option value="DELAY">지연 승인 (10초)</option>
-                </select>
-              </label>
+              {data.provider === "STRIPE" ? (
+                <p>Stripe 테스트 카드 · 승인 시뮬레이션</p>
+              ) : (
+                <>
+                  {" "}
+                  <div className="methods">
+                    <label>
+                      <input
+                        type="radio"
+                        name="method"
+                        checked={method === "CARD"}
+                        onChange={() => setMethod("CARD")}
+                      />
+                      <CreditCard />
+                      신용카드
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="method"
+                        checked={method === "EASY"}
+                        onChange={() => setMethod("EASY")}
+                      />
+                      <Smartphone />
+                      간편결제
+                    </label>
+                  </div>
+                  <label className="mockChoice">
+                    모의 결제 결과
+                    <select
+                      value={scenario}
+                      onChange={(e) => setScenario(e.target.value)}
+                    >
+                      <option value="APPROVE">즉시 승인</option>
+                      <option value="DECLINE">승인 거절</option>
+                      <option value="DELAY">지연 승인 (10초)</option>
+                    </select>
+                  </label>
+                </>
+              )}
             </fieldset>
-            <p>모의 결제이며 실제로 청구되지 않습니다.</p>
+            <p>테스트 결제이며 실제로 청구되지 않습니다.</p>
             {message && <p role="alert">{message}</p>}
             <button
               className="primary"

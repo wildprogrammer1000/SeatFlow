@@ -24,6 +24,13 @@ const point = z.object({
 });
 const command = z.discriminatedUnion("action", [
   z.object({
+    action: z.literal("assign"),
+    id: str(),
+    showId: str(),
+    username: str().toLowerCase(),
+    remove: z.boolean(),
+  }),
+  z.object({
     action: z.literal("layout"),
     id: str().optional(),
     venueId: str().optional(),
@@ -241,6 +248,23 @@ export async function change(db: PrismaClient, ownerId: string, body: unknown) {
         });
         return { id, showtimeId };
       }
+      if (c.action === "assign") {
+        if (!shows.some((s) => s.id === c.showId))
+          throw new NotFoundException("회차를 찾을 수 없습니다.");
+        const staff = await tx.user.findFirst({
+          where: { username: c.username, role: "STAFF" },
+          select: { id: true },
+        });
+        if (!staff)
+          throw new NotFoundException("입장 담당자 아이디를 확인하세요.");
+        await tx.showtime.update({
+          where: { id: c.showId },
+          data: {
+            staff: c.remove ? { disconnect: staff } : { connect: staff },
+          },
+        });
+        return { id };
+      }
       if (c.action === "pause") {
         const [changed] = await tx.showtime.updateManyAndReturn({
           where: { id: c.showId, performanceId: id },
@@ -307,7 +331,8 @@ export async function studio(db: PrismaClient, ownerId: string) {
       shows: {
         orderBy: { startsAt: "asc" },
         include: {
-          seats: { select: { status: true } },
+          staff: { select: { username: true } },
+          _count: { select: { seats: true } },
           holds: {
             where: { order: { isNot: null } },
             select: {
@@ -316,9 +341,11 @@ export async function studio(db: PrismaClient, ownerId: string) {
                 select: {
                   id: true,
                   amount: true,
+                  refundFailed: true,
                   status: true,
                   items: {
                     select: {
+                      usedAt: true,
                       showSeat: {
                         select: { seat: { select: { label: true } } },
                       },
@@ -339,14 +366,24 @@ export async function studio(db: PrismaClient, ownerId: string) {
     })),
     events: events.map(({ shows, ...p }) => ({
       ...p,
-      shows: shows.map(({ seats, holds, ...s }) => ({
+      shows: shows.map(({ _count, holds, ...s }) => ({
         ...s,
-        total: seats.length,
-        sold: seats.filter((i) => i.status === "SOLD").length,
+        total: _count.seats,
+        // Legacy demo inventory also contains blocked seats without orders.
+        sold: holds.reduce(
+          (n, { order }) =>
+            n +
+            (order && ["PAID", "REFUND_PENDING"].includes(order.status)
+              ? order.items.length
+              : 0),
+          0,
+        ),
         orders: holds.map(({ user, order }) => ({
           name: user.name,
           id: order!.id,
           status: order!.status,
+          refundFailed: order!.refundFailed,
+          used: order!.items.filter((i) => i.usedAt).length,
           amount: order!.amount,
           labels: order!.items.map((i) => i.showSeat.seat.label),
         })),

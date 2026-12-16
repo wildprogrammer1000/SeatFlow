@@ -1065,3 +1065,72 @@
 .catalog .liveState[data-sync="fallback"] {
   color: #8b5000;
 }
+.catalog .cancelOrder {
+  margin-top: 20px;
+  color: #a33129;
+  text-decoration: underline;
+  padding: 10px;
+}
+.catalog .gate {
+  max-width: 540px;
+  margin: 36px auto;
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.catalog .gate h1 {
+  margin: 0;
+  font-size: 30px;
+}
+.catalog .gate p {
+  color: var(--muted);
+  line-height: 1.65;
+}
+.catalog .gate :is(form, label) {
+  display: grid;
+  gap: 10px;
+  font-weight: 600;
+}
+.catalog .gate form {
+  border-top: 1px solid #dee6e3;
+  padding-top: 20px;
+}
+.catalog .gate :is(input, select, button, video) {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+}
+.catalog .gate :is(input, select, button) {
+  padding: 13px;
+  border: 1px solid #bbcfc9;
+  font: inherit;
+}
+.catalog .gate :is(button, div[role]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.catalog .gate button:disabled {
+  opacity: 0.5;
+}
+.catalog .gate div[role] {
+  background: #e1f5ed;
+  color: #00624b;
+  padding: 20px 12px;
+  border-radius: 12px;
+}
+.catalog .gate [role="alert"],
+.catalog .orderState.CANCELED {
+  color: #91281e;
+  background: #ffefed;
+}
+.catalog .orderState.REFUND_PENDING {
+  color: #88400a;
+  background: #fff2d9;
+}
+.catalog .gate video {
+  max-height: 42vh;
+  background: #142f30;
+}

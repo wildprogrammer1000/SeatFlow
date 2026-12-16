@@ -13,12 +13,22 @@ import {
   Post,
   Query,
   Res,
+  Req,
   UnauthorizedException,
 } from "@nestjs/common";
 import { Prisma, PrismaClient, type Role } from "@prisma/client";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { checkout, receipt, bookings } from "./orders";
+import { provider } from "./payments";
+import {
+  orderStatus,
+  admit,
+  cancel,
+  wake,
+  checkout,
+  receipt,
+  bookings,
+} from "./orders";
 import { acquire, expireDue, inspectHold, mine, withShow } from "./holds";
 import { hashPassword, verifyPassword } from "./password";
 export const db = new PrismaClient();
@@ -320,7 +330,13 @@ export class CatalogController {
     const user = await authorize(cookie, "STAFF");
     return db.showtime.findMany({
       where: { staff: { some: { id: user.id } } },
-      select: { id: true, startsAt: true },
+      select: {
+        id: true,
+        startsAt: true,
+        performance: { select: { title: true, minutes: true } },
+        layout: { select: { venue: { select: { name: true } } } },
+      },
+      orderBy: { startsAt: "asc" },
     });
   }
   @Get("performances") async list(@Query() query: unknown) {
@@ -376,10 +392,39 @@ export class CatalogController {
     const now = new Date();
     return { ...info, shows: shows.map((s) => describe(s, now)) };
   }
+  @Post("payments/stripe")
+  @HttpCode(200)
+  notify(
+    @Req() req: { rawBody: Buffer },
+    @Headers("stripe-signature") signature: string,
+  ) {
+    return wake(db, req.rawBody, signature);
+  }
+  @Post("orders/:id/cancel")
+  @HttpCode(200)
+  async cancelOrder(
+    @Param("id") id: string,
+    @Headers("cookie") cookie: string,
+  ) {
+    return cancel(db, id, (await authorize(cookie, "AUDIENCE")).id);
+  }
+  @Post("staff/showtimes/:id/admit")
+  @HttpCode(200)
+  async scan(
+    @Param("id") id: string,
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    return admit(db, id, (await authorize(cookie, "STAFF")).id, body);
+  }
   @Get("tickets")
   async tickets(@Headers("cookie") cookie: string) {
     const { id: userId } = await authorize(cookie, "AUDIENCE");
     return bookings(db, userId, true);
+  }
+  @Get("orders/:id")
+  async status(@Param("id") id: string, @Headers("cookie") cookie: string) {
+    return orderStatus(db, id, (await authorize(cookie, "AUDIENCE")).id);
   }
   @Get("orders")
   async history(@Headers("cookie") cookie: string) {
@@ -437,6 +482,7 @@ export class CatalogController {
         serverNow,
         hold: await mine(tx, id, user.id),
         receipt: result,
+        provider: provider(),
         revision: show.revision,
         closesAt: show.closesAt ?? show.startsAt,
         plan: show.layout.plan,

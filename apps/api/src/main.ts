@@ -35,10 +35,9 @@ class AppController {
 @Module({ controllers: [AppController, CatalogController] })
 class AppModule {}
 async function bootstrap() {
-  const app =
-    await NestFactory.create<
-      import("@nestjs/platform-express").NestExpressApplication
-    >(AppModule);
+  const app = await NestFactory.create<
+    import("@nestjs/platform-express").NestExpressApplication
+  >(AppModule, { rawBody: true });
   app.useBodyParser("json", { limit: "5mb" });
   const port = Number(process.env.PORT);
   if (!process.env.SAME_ORIGIN_ONLY)

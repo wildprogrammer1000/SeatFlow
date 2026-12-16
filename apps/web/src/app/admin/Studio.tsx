@@ -35,6 +35,8 @@ type Order = {
   name: string;
   amount: number;
   labels: string[];
+  used: number;
+  refundFailed: boolean;
 };
 type Show = {
   id: string;
@@ -45,6 +47,7 @@ type Show = {
   layoutId: string;
   total: number;
   sold: number;
+  staff: { username: string }[];
   orders: Order[];
 };
 type EventInfo = {
@@ -60,7 +63,14 @@ type EventInfo = {
 type Workspace = { events: EventInfo[]; layouts: Layout[] };
 export type Run = (
   body: {
-    action: "save" | "delete" | "visibility" | "schedule" | "pause" | "layout";
+    action:
+      | "save"
+      | "delete"
+      | "visibility"
+      | "schedule"
+      | "pause"
+      | "assign"
+      | "layout";
     id?: string;
     visible?: boolean;
     paused?: boolean;
@@ -78,7 +88,11 @@ const time = (s: string) =>
   });
 const name = (l: Layout) => l.venue.name + " · v" + l.version;
 const revenue = (orders: Order[]) =>
-  orders.reduce((n, o) => n + (o.status === "PAID" ? o.amount : 0), 0);
+  orders.reduce(
+    (n, o) =>
+      n + (["PAID", "REFUND_PENDING"].includes(o.status) ? o.amount : 0),
+    0,
+  );
 
 function Details({ item, run }: { item?: EventInfo; run: Run }) {
   const [poster, setPoster] = useState(item?.poster ?? null),
@@ -246,6 +260,49 @@ function Schedule({
             <p>
               판매 {time(s.opensAt)} ~ {time(s.closesAt ?? s.startsAt)}
             </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                run(
+                  {
+                    action: "assign",
+                    id: item.id,
+                    showId: s.id,
+                    username: new FormData(form).get("username"),
+                    remove: false,
+                  },
+                  () => form.reset(),
+                );
+              }}
+            >
+              <label>
+                입장 담당자
+                <input
+                  required
+                  name="username"
+                  placeholder="담당자 아이디"
+                  maxLength={24}
+                />
+              </label>
+              <button>배정</button>
+            </form>
+            {s.staff.map((v) => (
+              <button
+                key={v.username}
+                onClick={() =>
+                  run({
+                    action: "assign",
+                    id: item.id,
+                    showId: s.id,
+                    username: v.username,
+                    remove: true,
+                  })
+                }
+              >
+                {v.username} 배정 해제
+              </button>
+            ))}
           </div>
           <button
             onClick={() =>
@@ -390,6 +447,13 @@ function Panel() {
             break;
           case "schedule":
             toast("새로운 회차가 추가되었습니다.");
+            break;
+          case "assign":
+            toast(
+              body.remove
+                ? "담당자 배정을 해제했습니다."
+                : "입장 담당자를 배정했습니다.",
+            );
             break;
           case "pause":
             toast(
@@ -539,7 +603,10 @@ function Panel() {
                   {[
                     ["담당 공연", events.length + "개"],
                     ["판매 좌석", shows.reduce((n, s) => n + s.sold, 0) + "석"],
-                    ["모의 매출", won(revenue(shows.flatMap((s) => s.orders)))],
+                    [
+                      "테스트 매출",
+                      won(revenue(shows.flatMap((s) => s.orders))),
+                    ],
                   ].map(([label, value]) => (
                     <div className="sheet" key={label}>
                       <p>{label}</p>
@@ -568,6 +635,19 @@ function Panel() {
                           {s.paused ? "판매 중지 · " : ""}판매 {s.sold} /{" "}
                           {s.total}석 ({Math.round((100 * s.sold) / s.total)}%)
                           · {won(revenue(s.orders))} · 주문 {s.orders.length}건
+                          <br />
+                          취소{" "}
+                          {
+                            s.orders.filter((o) => o.status === "CANCELED")
+                              .length
+                          }
+                          건 · 환불 확인 중{" "}
+                          {
+                            s.orders.filter(
+                              (o) => o.status === "REFUND_PENDING",
+                            ).length
+                          }
+                          건 · 입장 {s.orders.reduce((n, o) => n + o.used, 0)}명
                         </p>
                         <progress max={s.total} value={s.sold} />
                       </summary>
@@ -577,11 +657,17 @@ function Panel() {
                             {o.name} · {o.labels.join(", ")}
                           </b>
                           <span>
-                            {o.status === "PAID"
-                              ? "결제 완료"
-                              : o.status === "FAILED"
-                                ? "승인 거절"
-                                : "확인 중"}{" "}
+                            {o.status === "REFUND_PENDING"
+                              ? "환불 확인 중"
+                              : o.status === "CANCELED"
+                                ? "취소 완료"
+                                : o.refundFailed
+                                  ? "환불 실패"
+                                  : o.status === "PAID"
+                                    ? "결제 완료"
+                                    : o.status === "FAILED"
+                                      ? "승인 거절"
+                                      : "확인 중"}{" "}
                             · {won(o.amount)}
                           </span>
                         </div>
