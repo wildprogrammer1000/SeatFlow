@@ -23,7 +23,8 @@ import {
 import "./catalog.css";
 import SeatPicker from "./SeatPicker";
 
-type User = { name: string; role: string; id: string };
+import { api, type User } from "./accountApi";
+import { AccountMenu, Profile } from "./Profile";
 const labels = {
   OPEN: "예매 가능",
   SOLD_OUT: "매진",
@@ -61,26 +62,6 @@ const when = (iso: string) =>
     hour12: false,
   });
 const won = (price: number) => price.toLocaleString("ko-KR") + "원";
-async function api<T>(path: string, data?: object): Promise<T> {
-  const res = await fetch(
-    "/api/" + path,
-    data
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        }
-      : { cache: "no-store" },
-  );
-  if (!res.ok) {
-    if (res.status === 401 && path === "auth/me") return null as T;
-    throw Error(
-      (await res.json().catch(() => null))?.message ||
-        "서버에 연결하지 못했습니다.",
-    );
-  }
-  return res.json();
-}
 function Poster({ event }: { event: EventInfo }) {
   const text: Record<string, string> = {
     midnight: "Midnight\nJazz Club",
@@ -146,10 +127,11 @@ function Account({
     <>
       {user ? (
         <>
-          <span>{user.name}님</span>
-          <button disabled={auth.isPending} onClick={() => auth.mutate(null)}>
-            로그아웃
-          </button>
+          <AccountMenu
+            user={user}
+            busy={auth.isPending}
+            logout={() => auth.mutate(null)}
+          />
           {auth.isError && <span role="alert">로그아웃 실패</span>}
         </>
       ) : (
@@ -342,6 +324,11 @@ function Status({ show }: { show: Show }) {
   return <span className={"badge " + show.status}>{labels[show.status]}</span>;
 }
 type Booking = {
+  status: "PENDING" | "FAILED" | "PAID";
+  ended: boolean;
+  labels: string[];
+  paymentMethod: string;
+  createdAt: string | null;
   id: string;
   booking: string;
   amount: number;
@@ -350,10 +337,33 @@ type Booking = {
   startsAt: string;
   performance: { title: string; id: string };
 };
-function Tickets({ userId }: { userId: string }) {
+function Tickets({ userId, history }: { userId: string; history: boolean }) {
+  const params = useSearchParams(),
+    router = useRouter();
+  const path = history ? "orders" : "tickets";
+  const from = params.get("from") || "",
+    to = params.get("to") || "",
+    state = params.get("state") || "";
+  function filter(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    router.replace("/?" + next, { scroll: false });
+  }
+  function status(t: Booking) {
+    return t.status === "FAILED"
+      ? "승인 거절"
+      : t.status === "PENDING"
+        ? "결제 확인 중"
+        : t.ended
+          ? "공연 종료"
+          : "예매 완료";
+  }
   const tickets = useQuery({
-    queryKey: ["tickets", userId],
-    queryFn: () => api<Booking[]>("tickets"),
+    queryKey: [path, userId],
+    queryFn: () => api<Booking[]>(path),
+    refetchInterval: (q) =>
+      q.state.data?.some((t) => t.status === "PENDING") ? 1000 : 30000,
     gcTime: 0,
   });
   if (tickets.isPending) return <p>티켓을 불러오는 중…</p>;
@@ -363,28 +373,98 @@ function Tickets({ userId }: { userId: string }) {
         티켓을 불러오지 못했습니다. 다시 조회
       </button>
     );
-  if (!tickets.data.length)
-    return <p className="notice">아직 예매한 공연이 없습니다.</p>;
+  const rows = tickets.data.filter(
+    (t) =>
+      !history ||
+      ((!state || status(t) === state) &&
+        (!from || date(t.startsAt) >= from) &&
+        (!to || date(t.startsAt) <= to)),
+  );
   return (
     <>
-      {tickets.data.map((t) => {
+      {history && (
+        <div className="orderFilters">
+          <label>
+            공연 시작일
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => filter("from", e.target.value)}
+            />
+          </label>
+          <label>
+            공연 종료일
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => filter("to", e.target.value)}
+            />
+          </label>
+          <label>
+            결제·공연 상태
+            <select
+              value={state}
+              onChange={(e) => filter("state", e.target.value)}
+            >
+              <option value="">전체</option>
+              {["예매 완료", "공연 종료", "결제 확인 중", "승인 거절"].map(
+                (v) => (
+                  <option key={v}>{v}</option>
+                ),
+              )}
+            </select>
+          </label>
+          <Link replace href="/?step=history">
+            초기화
+          </Link>
+        </div>
+      )}
+      {!rows.length && (
+        <p className="notice">
+          {!history
+            ? "관람 예정인 티켓이 없습니다."
+            : from && to && from > to
+              ? "종료일을 시작일 이후로 설정하세요."
+              : "해당하는 예매 내역이 없습니다."}
+        </p>
+      )}
+      {rows.map((t) => {
         const params = new URLSearchParams({
           performance: t.performance.id,
           showtime: t.showId,
           step: "seats",
           booking: t.booking,
         });
-        return (
-          <Link className="showrow ticketRow" key={t.id} href={"/?" + params}>
-            <div>
-              <strong>{t.performance.title}</strong>
+        const info = (
+          <div>
+            <strong>{t.performance.title}</strong>{" "}
+            <span className={"orderState " + t.status}>{status(t)}</span>
+            <p>
+              {date(t.startsAt).slice(0, 4)}년 {when(t.startsAt)} ·{" "}
+              {t.labels.join(", ")} ({t.count}매) ·{" "}
+              {t.status !== "PAID" && "요청 금액 "}
+              {won(t.amount)}
+            </p>
+            {history && (
               <p>
-                {when(t.startsAt)} · {t.count}매 · {won(t.amount)}
+                {t.createdAt && "주문일 " + date(t.createdAt) + " · "}
+                {t.paymentMethod === "CARD" ? "신용카드" : "간편결제"}
               </p>
-              <p>예매 번호 {t.id}</p>
-            </div>
+            )}
+            <p>
+              {t.status === "PAID" ? "예매" : "주문"} 번호 {t.id}
+            </p>
+          </div>
+        );
+        return t.status === "PAID" ? (
+          <Link className="showrow ticketRow" key={t.id} href={"/?" + params}>
+            {info}
             <ArrowUpRight />
           </Link>
+        ) : (
+          <div className="showrow ticketRow" key={t.id}>
+            {info}
+          </div>
         );
       })}
     </>
@@ -415,12 +495,15 @@ function Catalog({ events, event }: Initial) {
     queryFn: () => api<User | null>("auth/me"),
     refetchInterval: 60000,
   });
-  const myTickets = params.get("step") === "tickets" && !id;
+  const step = params.get("step");
+  const history = step === "history";
+  const profilePage = step === "profile";
+  const accountPage = (profilePage || history || step === "tickets") && !id;
   const list = useQuery({
     queryKey: ["list", q, day],
     initialData: !q && !day ? events : undefined,
     queryFn: () => api<EventInfo[]>("performances?" + filters),
-    enabled: !id && !myTickets,
+    enabled: !id && !accountPage,
     refetchInterval: 30000,
   });
   const detail = useQuery({
@@ -447,6 +530,7 @@ function Catalog({ events, event }: Initial) {
     }
   }
   function finishLogin(profile?: User | null) {
+    if (profile === null && accountPage) router.replace("/");
     const destination = pendingBooking.current;
     pendingBooking.current = null;
     if (
@@ -464,13 +548,7 @@ function Catalog({ events, event }: Initial) {
             SeatFlow
           </Link>
           <nav>
-            {me.data?.role === "AUDIENCE" ? (
-              <Link className="myTickets" href="/?step=tickets">
-                내 티켓
-              </Link>
-            ) : (
-              <Link href="/journey">시나리오 체험</Link>
-            )}
+            {!me.data && <Link href="/journey">시나리오 체험</Link>}
             <Account
               user={me.data}
               open={open}
@@ -481,20 +559,28 @@ function Catalog({ events, event }: Initial) {
         </div>
       </header>
       <div className="content">
-        {myTickets ? (
+        {accountPage ? (
           <section>
             <Link className="return" href="/">
               <ArrowLeft />
               공연 목록
             </Link>
-            <h1>내 티켓</h1>
+            <h1>
+              {profilePage ? "마이페이지" : history ? "예매 내역" : "내 티켓"}
+            </h1>
             {me.isPending ? (
               <p>로그인 상태 확인 중…</p>
-            ) : me.data?.role === "AUDIENCE" ? (
-              <Tickets userId={me.data.id} />
+            ) : profilePage && me.data ? (
+              <Profile key={me.data.id} user={me.data} />
+            ) : !profilePage && me.data?.role === "AUDIENCE" ? (
+              <Tickets history={history} userId={me.data.id} />
             ) : !me.data ? (
               <button className="primary" onClick={open}>
-                로그인하고 티켓 보기
+                {profilePage
+                  ? "로그인하고 마이페이지 보기"
+                  : history
+                    ? "로그인하고 예매 내역 보기"
+                    : "로그인하고 티켓 보기"}
               </button>
             ) : (
               <p>관객 계정으로 로그인해 주세요.</p>
@@ -688,10 +774,10 @@ function Catalog({ events, event }: Initial) {
             )}
           </>
         )}
-        {!myTickets && result.isPending && (
+        {!accountPage && result.isPending && (
           <p role="status">공연을 불러오는 중…</p>
         )}
-        {!myTickets && result.isError && (
+        {!accountPage && result.isError && (
           <div role="alert" className="notice">
             {result.error.message}{" "}
             <button onClick={() => result.refetch()}>다시 시도</button>

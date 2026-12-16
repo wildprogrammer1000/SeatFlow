@@ -1,0 +1,249 @@
+.catalog .orderFilters {
+  display: flex;
+  gap: 12px;
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 600;
+  align-items: end;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.catalog .orderFilters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.catalog .orderFilters :is(input, select) {
+  color: var(--ink);
+  background: white;
+  border: 1px solid #cbdad5;
+  padding: 9px;
+  border-radius: 8px;
+  font: inherit;
+  min-width: 0;
+}
+.catalog .orderFilters a {
+  display: inline-block;
+  margin-top: 18px;
+  color: var(--teal);
+  font-weight: 600;
+  padding: 8px;
+}
+.catalog .orderState {
+  display: inline-block;
+  background: #e4f6eb;
+  color: var(--teal);
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.catalog .orderState.FAILED {
+  background: #fff0e9;
+  color: #983916;
+}
+.catalog .orderState.PENDING {
+  background: #fff4d6;
+  color: #74520c;
+}
+@media (max-width: 540px) {
+  .catalog .orderFilters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.catalog nav .nameButton {
+  min-height: 44px;
+  background: #eff8f4;
+  border-color: #c4e1d8;
+  color: var(--teal);
+  font-size: 15px;
+  gap: 8px;
+}
+.catalog nav .nameButton span {
+  max-width: min(34vw, 190px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog nav .nameButton svg,
+.catalog nav .accountMenu svg {
+  display: block;
+}
+.catalog .accountMenu {
+  position: absolute;
+  inset: 68px max(4.5vw, calc((100vw - 1136px) / 2)) auto auto;
+  margin: 0;
+  width: 220px;
+  padding: 8px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #dbe6e1;
+  border-radius: 16px;
+  box-shadow: 0 12px 38px #142f3024;
+  font-size: 15px;
+}
+.catalog .accountMenu :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  border-radius: 10px;
+  width: 100%;
+}
+.catalog .accountMenu svg {
+  color: var(--teal);
+}
+.catalog .accountMenu button {
+  border-top: 1px solid #e5ece9;
+  color: var(--muted);
+}
+.catalog .accountMenu :is(a, button):is(:hover, :focus-visible) {
+  background: #eef8f4;
+  color: var(--teal);
+}
+.catalog .myPage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 24px;
+  margin: 24px 0 60px;
+}
+.catalog .profileCard,
+.catalog .bookingLinks a {
+  background: white;
+  border: 1px solid #dbe6e1;
+  border-radius: 18px;
+  padding: clamp(18px, 3vw, 32px);
+}
+.catalog .identity,
+.catalog .bookingLinks a,
+.catalog .nameField,
+.catalog .passwordPanel summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.catalog .identity {
+  border-bottom: 1px solid #e2ebe7;
+  padding-bottom: 22px;
+  margin-bottom: 22px;
+  overflow-wrap: anywhere;
+}
+.catalog .identity > span,
+.catalog .bookingLinks a > svg:first-child {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #e5f6ef;
+  color: var(--teal);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+.catalog .bookingLinks a > svg:first-child {
+  padding: 14px;
+}
+.catalog .bookingLinks a {
+  margin-bottom: 14px;
+}
+.catalog .bookingLinks a:hover {
+  border-color: var(--teal);
+}
+.catalog .bookingLinks strong {
+  font-size: 18px;
+}
+.catalog .bookingLinks p {
+  margin-top: 4px;
+  font-size: 14px;
+}
+.catalog .bookingLinks a > svg:last-child,
+.catalog .passwordPanel summary svg:last-child {
+  margin-left: auto;
+}
+.catalog .myPage label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.catalog .myPage input {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #cbdad5;
+  border-radius: 10px;
+  background: white;
+  font-size: 16px;
+  font-weight: 400;
+}
+.catalog .myPage :is(input, button):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.catalog .nameField {
+  margin-top: 8px;
+  gap: 8px;
+}
+.catalog .myPage .primary {
+  white-space: nowrap;
+  padding: 13px 22px;
+}
+.catalog .myPage button:disabled {
+  background: #e6edea;
+  color: #576966;
+}
+.catalog .myPage form p,
+.catalog .myPage .demoHint {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.catalog .myPage [role="alert"] {
+  color: #a32f18;
+}
+.catalog .myPage [role="status"] {
+  color: var(--teal);
+}
+.catalog .passwordPanel {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #e2ebe7;
+}
+.catalog .passwordPanel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.catalog .passwordPanel summary::-webkit-details-marker {
+  display: none;
+}
+.catalog .passwordPanel[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.catalog .passwordPanel :is(label, button) {
+  margin-top: 16px;
+}
+.catalog .passwordPanel input {
+  margin-top: 6px;
+}
+@media (max-width: 760px) {
+  .catalog .myPage {
+    grid-template-columns: 100%;
+    gap: 16px;
+  }
+  .catalog .bookingLinks a {
+    gap: 10px;
+  }
+  .catalog .bookingLinks a > svg:first-child {
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+  }
+}
+@media (max-width: 640px) {
+  .catalog .accountMenu {
+    top: 59px;
+  }
+  .catalog nav .nameButton {
+    font-size: 14px;
+    gap: 5px;
+  }
+}

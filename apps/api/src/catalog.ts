@@ -35,6 +35,7 @@ const usernameSchema = z
   .regex(/^[a-zA-Z0-9_]{3,24}$/)
   .toLowerCase();
 const usernameHint = "아이디는 영문, 숫자, 밑줄(_)로 3~24자까지 입력하세요.";
+const demoIds = new Set(["guest", "guest2", "host", "staff"]);
 const publicUser = { id: true, name: true, username: true, role: true };
 type ResponseHeaders = { setHeader(name: string, value: string): void };
 function setCookie(res: ResponseHeaders, value: string) {
@@ -51,13 +52,13 @@ function sessionId(cookie = "") {
 async function authorize(cookie: string, role?: Role) {
   const session = await db.session.findUnique({
     where: { digest: sessionId(cookie) },
-    select: { expiresAt: true, user: { select: publicUser } },
+    select: { displayName: true, expiresAt: true, user: { select: publicUser } },
   });
   if (!session || session.expiresAt <= new Date())
     throw new UnauthorizedException("로그인이 필요합니다.");
   if (role && session.user.role !== role)
     throw new ForbiddenException("권한이 없습니다.");
-  return session.user;
+  return { ...session.user, name: session.displayName ?? session.user.name };
 }
 const summary = {
   layout: { select: { venue: { select: { name: true } } } },
@@ -206,6 +207,84 @@ export class CatalogController {
     );
     const { passwordHash, ...profile } = user;
     return profile;
+  }
+  @Post("auth/profile")
+  @HttpCode(200)
+  async updateProfile(
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    const user = await authorize(cookie);
+    const input = z
+      .strictObject({
+        id: z.literal(user.id),
+        name: z.string().trim().min(1).max(30),
+      })
+      .safeParse(body);
+    if (!input.success)
+      throw new BadRequestException("계정과 이름(1~30자)을 확인하세요.");
+    const { name } = input.data;
+    if (demoIds.has(user.id)) {
+      // Shared demo credentials must not let one visitor rename everyone's account.
+      await db.session.update({
+        where: { digest: sessionId(cookie) },
+        data: { displayName: name },
+      });
+      return { ...user, name };
+    }
+    return db.user.update({
+      where: { id: user.id },
+      data: { name },
+      select: publicUser,
+    });
+  }
+
+  @Post("auth/password")
+  @HttpCode(200)
+  async changePassword(
+    @Headers("cookie") cookie: string,
+    @Body() body: unknown,
+  ) {
+    const user = await authorize(cookie);
+    if (demoIds.has(user.id))
+      throw new ForbiddenException(
+        "체험 계정의 비밀번호는 변경할 수 없습니다.",
+      );
+    const input = z
+      .strictObject({
+        id: z.literal(user.id),
+        current: z.string().min(1).max(128),
+        password: z
+          .string()
+          .min(8)
+          .max(128)
+          .refine((value) => !!value.trim()),
+      })
+      .safeParse(body);
+    if (!input.success)
+      throw new BadRequestException("새 비밀번호는 8~128자로 입력하세요.");
+    const { current, password } = input.data;
+    const { passwordHash } = await db.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { passwordHash: true },
+    });
+    if (!(await verifyPassword(current, passwordHash)))
+      throw new BadRequestException("현재 비밀번호가 맞지 않습니다.");
+    if (current === password)
+      throw new BadRequestException("현재와 다른 비밀번호를 입력하세요.");
+    const next = await hashPassword(password);
+    await db.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id: user.id, passwordHash },
+        data: { passwordHash: next },
+      });
+      if (!updated.count)
+        throw new ConflictException("비밀번호가 이미 변경되었습니다.");
+      await tx.session.deleteMany({
+        where: { userId: user.id, digest: { not: sessionId(cookie) } },
+      });
+    });
+    return { ok: true };
   }
   @Post("auth/logout")
   @HttpCode(200)

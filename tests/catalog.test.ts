@@ -132,3 +132,68 @@ test("아이디 중복 확인 및 동시 가입은 대소문자 구분 없이 �
   expect((await login("NEW_USER", fields.password)).status).toBe(200);
   expect((await (await check("new_USER")).json()).available).toBe(false);
 });
+
+test("프로필 변경은 본인에게만 적용하고 비밀번호 변경 시 다른 세션을 폐기한다", async () => {
+  const post = (path: string, body: object, cookie = "") =>
+    fetch(api + "/auth/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie },
+      body: JSON.stringify(body),
+    });
+  const fields = {
+    username: "profile_user",
+    password: "beforeTest1",
+    name: "원래이름",
+  };
+  const signup = await post("signup", fields);
+  const { id } = await signup.json();
+  const cookie = signup.headers.get("set-cookie")!.split(";")[0]!;
+  const other = (await login(fields.username, fields.password)).headers
+    .get("set-cookie")!
+    .split(";")[0]!;
+  const profile = { id, name: "  새이름  " };
+  expect((await post("profile", profile)).status).toBe(401);
+  for (const data of [
+    { ...profile, id: "guest" },
+    { ...profile, name: " " },
+    { ...profile, name: "a".repeat(31) },
+    { ...profile, role: "STAFF" },
+  ])
+    expect((await post("profile", data, cookie)).status).toBe(400);
+  expect(await (await post("profile", profile, cookie)).json()).toEqual({
+    id,
+    username: fields.username,
+    name: "새이름",
+    role: "AUDIENCE",
+  });
+  expect((await (await get("/auth/me", other)).json()).name).toBe("새이름");
+  const password = { id, current: fields.password, password: "afterTest2" };
+  expect(
+    (await post("password", { ...password, current: "wrong" }, cookie)).status,
+  ).toBe(400);
+  expect((await post("password", password, cookie)).status).toBe(200);
+  expect((await get("/auth/me", other)).status).toBe(401);
+  expect((await get("/auth/me", cookie)).status).toBe(200);
+  expect((await login(fields.username, fields.password)).status).toBe(401);
+  expect((await login(fields.username, password.password)).status).toBe(200);
+});
+test("공유 계정 이름은 세션에만 적용하며 비밀번호는 바꿀 수 없다", async () => {
+  const one = await session("guest"),
+    two = await session("guest");
+  const update = await fetch(api + "/auth/profile", {
+    method: "POST",
+    headers: { cookie: one, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "guest", name: "개인별칭" }),
+  });
+  expect(update.status).toBe(200);
+  expect((await (await get("/auth/me", one)).json()).name).toBe("개인별칭");
+  expect((await (await get("/auth/me", two)).json()).name).toBe("김하늘");
+  expect(
+    (
+      await fetch(api + "/auth/password", {
+        method: "POST",
+        headers: { cookie: one },
+      })
+    ).status,
+  ).toBe(403);
+});

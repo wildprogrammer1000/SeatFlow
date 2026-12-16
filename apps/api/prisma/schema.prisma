@@ -54,10 +54,11 @@ model User {
 }
 
 model Session {
-  digest    String   @id
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  expiresAt DateTime
+  displayName String?
+  digest      String   @id
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
 
   @@index([expiresAt])
 }
