@@ -1,0 +1,52 @@
+name: seatflow
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  db:
+    <<: *service
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_USER: seatflow
+      POSTGRES_DB: seatflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "seatflow"]
+      interval: 3s
+      retries: 20
+    mem_limit: 192m
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "24mb", "--save", "", "--appendonly", "no"]
+    mem_limit: 48m
+  api:
+    <<: *service
+    image: ghcr.io/wildprogrammer1000/seatflow-api:${RELEASE:?required}
+    environment:
+      DATABASE_URL: postgresql://seatflow:${POSTGRES_PASSWORD}@db:5432/seatflow?connection_limit=4
+      REDIS_URL: redis://redis:6379
+      PORT: "4200"
+      BIND_HOST: 0.0.0.0
+      SAME_ORIGIN_ONLY: "true"
+      COOKIE_SECURE: "true"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    mem_limit: 256m
+  web:
+    <<: *service
+    image: ghcr.io/wildprogrammer1000/seatflow-web:${RELEASE:?required}
+    environment:
+      API_ORIGIN: http://api:4200
+      SITE_URL: https://seatflow.seungjuh.com
+    ports: ["127.0.0.1:13200:3200"]
+    depends_on: [api]
+    mem_limit: 256m
+volumes:
+  data:

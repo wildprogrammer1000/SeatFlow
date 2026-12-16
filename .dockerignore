@@ -1,0 +1,15 @@
+**
+!package.json
+!tsconfig.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/
+!apps/api/
+!apps/web/
+!apps/*/package.json
+!apps/*/tsconfig.json
+!apps/*/src/**
+!apps/api/prisma/**
+!apps/web/public/**
+!apps/web/next.config.ts
+!apps/web/postcss.config.mjs

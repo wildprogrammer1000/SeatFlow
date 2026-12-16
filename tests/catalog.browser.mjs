@@ -107,14 +107,16 @@ try {
       await page.getByText("비밀번호가 일치하지 않습니다.").waitFor();
       await page.locator('[name="confirm"]').fill("test_password");
       await submit.click();
-      await page.getByText("가입테스트님").waitFor();
+      await page.getByText("가입테스트님").waitFor({ state: "attached" });
+      await page.getByText("로그아웃").waitFor();
       console.log("signup verified", unique);
       await page.getByText("로그아웃").click();
       await page.getByRole("button", { name: "로그인", exact: true }).click();
       await username.fill(unique.toUpperCase());
       await page.locator('[name="password"]').fill("test_password");
       await submit.click();
-      await page.getByText("가입테스트님").waitFor();
+      await page.getByText("가입테스트님").waitFor({ state: "attached" });
+      await page.getByText("로그아웃").waitFor();
       await page.getByText("로그아웃").click();
       await page.getByRole("button", { name: "로그인", exact: true }).waitFor();
     }
