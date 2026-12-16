@@ -171,9 +171,13 @@ test("프로필 변경은 본인에게만 적용하고 비밀번호 변경 시 �
   expect(
     (await post("password", { ...password, current: "wrong" }, cookie)).status,
   ).toBe(400);
-  expect((await post("password", password, cookie)).status).toBe(200);
+  const changed = await post("password", password, cookie);
+  expect(changed.status).toBe(200);
+  const fresh = changed.headers.get("set-cookie")!.split(";")[0]!;
+  expect(fresh).not.toBe(cookie);
+  expect((await get("/auth/me", fresh)).status).toBe(200);
   expect((await get("/auth/me", other)).status).toBe(401);
-  expect((await get("/auth/me", cookie)).status).toBe(200);
+  expect((await get("/auth/me", cookie)).status).toBe(401);
   expect((await login(fields.username, fields.password)).status).toBe(401);
   expect((await login(fields.username, password.password)).status).toBe(200);
 });
@@ -200,3 +204,27 @@ test("공유 계정 이름은 세션에만 적용하며 비밀번호는 바꿀 �
     ).status,
   ).toBe(403);
 });
+
+test("운영 CLI는 관객과 기본값을 거절하며 변경한 운영자의 세션을 폐기한다", async () => {
+  const target = new URL(process.env.DATABASE_URL!);
+  expect(["127.0.0.1", "localhost"]).toContain(target.hostname);
+  expect(target.searchParams.get("schema")).toBe("seatflow_test_01");
+  const { spawnSync } = await import("node:child_process");
+  const { randomUUID } = await import("node:crypto");
+  const reset = (id: string, input: string) =>
+    spawnSync(process.execPath, ["--import", "tsx", "src/operator.ts", id], {
+      cwd: "apps/api",
+      input,
+      encoding: "utf8",
+    });
+  const password = randomUUID();
+  const cookie = await session("host");
+  expect(reset("guest", password).status).toBe(1);
+  expect(reset("host", "seatflow-demo").status).toBe(1);
+  const result = reset("host", password);
+  expect(result.status).toBe(0);
+  expect(result.stdout + result.stderr).not.toContain(password);
+  expect((await get("/auth/me", cookie)).status).toBe(401);
+  expect((await login("host")).status).toBe(401);
+  expect((await login("host", password)).status).toBe(200);
+}, 15000);
