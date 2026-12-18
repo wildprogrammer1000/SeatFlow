@@ -1,6 +1,6 @@
 # SeatFlow
 
-[공개 체험](https://seatflow.seungjuh.com) · [포트폴리오 색인](portfolio/README.md) · [Phase 8 대기열·부하 시험·복구](portfolio/09-phase8.md) · [모바일 대기열 영상](portfolio/phase8-queue.mp4)
+[공개 체험](https://seatflow.seungjuh.com) · [설계 문서](http://127.0.0.1:3200/docs) · [포트폴리오 색인](portfolio/README.md) · [Phase 8 대기열·부하 시험·복구](portfolio/09-phase8.md) · [모바일 대기열 영상](portfolio/phase8-queue.mp4)
 
 기획자 센터의 회차별 대기열 정원은 기본 0명(비활성)입니다. 1명으로 설정한 후 별도 브라우저 프로필에서 guest, guest2로 같은 회차를 열면 순번 유지와 자동 입장을 확인할 수 있습니다. 같은 세션은 한 순번을 공유하지만 체험 관객은 로그인마다 순번과 예매 내역이 분리됩니다.
 
@@ -40,7 +40,7 @@ pnpm dev
 이후에는 pnpm infra:up 후 pnpm dev로 실행합니다. 웹 http://127.0.0.1:3200 · API http://127.0.0.1:4200/health · PostgreSQL 55432 · Redis 56372
 
 - apps/web: Next.js App Router, React, Tailwind CSS
-- apps/api: NestJS, Prisma, PostgreSQL. Redis는 현재 연결 확인용입니다.
+- apps/api: NestJS, Prisma, PostgreSQL. Redis는 회차별 입장 대기열을 관리합니다.
 - pnpm test: 인프라 실행 후 TEST-01 초기화, 임시 API 기동, 통합·화면 상태 테스트 후 API 종료 (개발 서버 불필요)
 - pnpm test:queue: 로컬 웹 서버에서 관리자 정원 설정, 모바일 순번 유지, 자동 입장 및 우회 차단 검증
 - pnpm test:recovery: 테스트 스키마 초기화 후 API 재시작, Redis 장애, 주문 복구, 이전 API 소스 롤백 검증

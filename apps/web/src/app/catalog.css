@@ -338,6 +338,7 @@
   background: #efe9fd;
 }
 .catalog footer {
+  flex-wrap: wrap;
   margin-top: 58px;
   padding: 28px 0;
   border-top: 1px solid #dee4e2;

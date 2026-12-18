@@ -1,0 +1,354 @@
+.docs {
+  min-height: 100vh;
+  background: #fcfcfa;
+  color: #142f30;
+  letter-spacing: -0.025em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  --green: #007561;
+  --line: #dce6e2;
+}
+.docs header {
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.docs header > div,
+.layout {
+  width: min(1100px, 91%);
+  margin: auto;
+}
+.docs header > div,
+.docs a,
+.docs nav > div,
+.edge,
+.node,
+.flow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.docs header > div {
+  height: 76px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.docs header a:first-child {
+  font: bold 25px Arial;
+  letter-spacing: -1.2px;
+}
+.docs header a:first-child svg {
+  width: 30px;
+  height: 30px;
+  transform: rotate(-20deg);
+  color: var(--green);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 8%;
+  padding: 52px 0 100px;
+}
+.docs nav {
+  position: sticky;
+  top: 32px;
+  align-self: start;
+}
+.docs nav > div {
+  font-size: 19px;
+  font-weight: 700;
+  margin: 0 12px 22px;
+}
+.docs nav a {
+  padding: 13px 14px;
+  margin: 4px 0;
+  color: #526564;
+  font-size: 15px;
+  border-radius: 9px;
+}
+.docs a:hover,
+.docs summary:hover {
+  color: var(--green);
+}
+.docs nav a[aria-current] {
+  background: #def4eb;
+  color: #006450;
+  font-weight: bold;
+}
+.docs h1 {
+  font-size: clamp(30px, 4vw, 40px);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+}
+.docs h2 {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 38px 0 14px;
+}
+.docs p,
+.docs dd {
+  color: #4b6261;
+  font-size: 16px;
+  line-height: 1.8;
+  margin-top: 6px;
+}
+.docs main > p:first-of-type {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 28px;
+}
+.canvas,
+.relations,
+.flow {
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin-bottom: 16px;
+  background-color: #f1f8f5;
+  background-image: radial-gradient(#cddfd8 0.8px, transparent 0.8px);
+  background-size: 14px 14px;
+}
+.node {
+  background: white;
+  border: 1px solid #bcd7cd;
+  border-radius: 12px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 6px;
+  font-weight: bold;
+  box-shadow: 0 3px 6px #164d3810;
+  text-align: center;
+}
+.node small {
+  font-weight: 400;
+  font-size: 13px;
+  color: #526564;
+}
+.canvas > .node {
+  width: min(300px, 100%);
+  margin: auto;
+}
+.canvas > .node:nth-of-type(3) {
+  background: #075e50;
+  color: white;
+  border-color: #075e50;
+}
+.canvas > .node:nth-of-type(3) small {
+  color: #e0fff4;
+}
+.edge,
+.branches svg,
+.tag,
+.fields,
+.docs dt {
+  color: var(--green);
+}
+.edge,
+.flow {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.edge {
+  font: 12px monospace;
+  padding: 12px 0;
+}
+.branches {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  position: relative;
+  padding-top: 20px;
+}
+.branches:before {
+  content: "";
+  position: absolute;
+  inset: 0 50% auto;
+  height: 20px;
+  border-left: 1px solid var(--green);
+}
+.branches > div {
+  display: grid;
+  grid-template-rows: 24px 1fr;
+  position: relative;
+}
+.branches > div:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -6px;
+  right: -6px;
+  border-top: 1px solid var(--green);
+}
+.branches > div:first-child:before {
+  left: 50%;
+}
+.branches > div:last-child:before {
+  right: 50%;
+}
+.branches > div > svg {
+  margin: auto;
+  height: 24px;
+  stroke-width: 1.2;
+}
+.steps {
+  counter-reset: step;
+}
+.steps li {
+  position: relative;
+  padding: 0 0 20px 46px;
+  counter-increment: step;
+}
+.steps li:before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -3px;
+  background: var(--green);
+  color: white;
+  border-radius: 50%;
+  width: 30px;
+  line-height: 30px;
+  text-align: center;
+  font-weight: bold;
+}
+.docs article,
+.docs dl {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  margin: 14px 0;
+}
+.docs article h2 {
+  margin: 6px 0 18px;
+}
+.docs article > div + div,
+.docs dd + dt {
+  margin-top: 16px;
+}
+.tag,
+.docs dt {
+  font: bold 14px monospace;
+}
+.docs pre,
+.relations {
+  overflow: auto;
+  font: 14px/1.75 monospace;
+  letter-spacing: 0;
+}
+.docs pre {
+  background: #112f30;
+  color: #e0fff4;
+  border-radius: 12px;
+  padding: 20px;
+}
+.relations code,
+.fields {
+  display: block;
+  white-space: pre;
+}
+.fields {
+  white-space: normal;
+  font-size: 14px;
+  margin: 6px 0;
+}
+.docs details {
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.docs summary {
+  display: grid;
+  grid-template-columns: 54px 1fr auto 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 10px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.docs summary::-webkit-details-marker {
+  display: none;
+}
+.docs summary b {
+  background: #dcf5e9;
+  color: #006450;
+  text-align: center;
+  border-radius: 5px;
+  font: bold 13px/26px monospace;
+}
+.docs summary b[data-method="POST"] {
+  background: #e4eeff;
+  color: #245298;
+}
+.docs details[open] svg {
+  transform: rotate(180deg);
+}
+.docs details dl {
+  margin: 0;
+  border: none;
+  background: #f3f7f6;
+}
+@media (max-width: 800px) {
+  .layout {
+    display: block;
+    padding-top: 0;
+  }
+  .docs nav {
+    display: flex;
+    top: 0;
+    background: #fcfcfa;
+    z-index: 1;
+    justify-content: space-between;
+    margin-bottom: 22px;
+    border-bottom: 1px solid var(--line);
+  }
+  .docs nav > div,
+  .docs nav svg {
+    display: none;
+  }
+  .docs nav a {
+    font-size: clamp(12px, 3.5vw, 15px);
+    padding: 12px 1.5vw;
+    margin: 8px 0;
+  }
+  .docs header > div {
+    height: 62px;
+  }
+  .docs h2 {
+    margin-top: 26px;
+    font-size: 20px;
+  }
+  .canvas {
+    padding: 18px 10px;
+  }
+  .branches {
+    gap: 5px;
+  }
+  .branches > div:before {
+    left: -3px;
+    right: -3px;
+  }
+  .node {
+    font-size: 14px;
+    padding: 12px 3px;
+  }
+  .node small {
+    font-size: 12px;
+  }
+  .docs summary {
+    grid-template-columns: 46px 1fr 16px;
+    gap: 5px 9px;
+    padding: 12px 4px;
+  }
+  .docs summary span {
+    grid-column: 2;
+    color: #526564;
+  }
+  .docs summary svg {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .docs article,
+  .docs dl,
+  .relations,
+  .flow {
+    padding: 16px;
+  }
+}
