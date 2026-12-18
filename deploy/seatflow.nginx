@@ -55,5 +55,7 @@ server {
         limit_req zone=seatflow_api burst=24 nodelay;
         proxy_pass http://127.0.0.1:13200;
     }
+    location = /naverd95ee6d76f452fa9ca8600f6f94b2fbb.html { root /var/www/seatflow/verification; }
+    location = /google52ea63b53a601fa3.html { root /var/www/seatflow/verification; }
     location / { proxy_pass http://127.0.0.1:13200; }
 }
