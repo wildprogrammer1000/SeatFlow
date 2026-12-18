@@ -28,7 +28,18 @@ async function verifyPolicy(path) {
 assert.notEqual(await verifyPolicy("/"), await verifyPolicy("/"));
 await verifyPolicy("/journey");
 const home = await read("/");
-assert.match(home, /<title>[^<]*SeatFlow<\/title>/);
+assert.match(home, /<title>SeatFlow\(시트플로우\).*좌석 예매 시스템<\/title>/);
+assert(home.includes('"alternateName":"시트플로우"'));
+assert(home.includes('href="/about"'));
+for (const [name, token] of [
+  ["google", process.env.GOOGLE_SITE_VERIFICATION],
+  ["naver", process.env.NAVER_SITE_VERIFICATION],
+]) {
+  if (token)
+    assert(
+      home.includes(`name="${name}-site-verification" content="${token}"`),
+    );
+}
 assert.match(home, /<meta name="robots" content="index, follow"/);
 assert.match(home, /<h3>한밤의 재즈 클럽<\/h3>/);
 assert(
@@ -63,6 +74,7 @@ for (const path of [
   "/?step=history",
   "/?performance=midnight&step=seats&booking=private",
   "/?q=test",
+  "/admin",
   "/demo",
   "/journey",
 ]) {
@@ -76,4 +88,31 @@ assert(
 const xml = await read("/sitemap.xml");
 assert(xml.includes(origin + "/?performance=midnight"));
 assert.doesNotMatch(xml, /step=|booking=|showtime=|journey|demo/);
+const titles = new Set();
+for (const path of [
+  "/about",
+  "/docs",
+  "/docs?section=adr",
+  "/docs?section=api",
+  "/docs?section=data",
+]) {
+  await verifyPolicy(path);
+  const html = await read(path);
+  assert(xml.includes("<loc>" + origin + path + "</loc>"), path);
+  assert(html.includes('rel="canonical" href="' + origin + path + '"'), path);
+  assert(html.includes('name="robots" content="index, follow"'), path);
+  assert(html.includes('name="description" content="'), path);
+  const schema = JSON.parse(
+    html.match(
+      /<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s,
+    )[1],
+  );
+  assert.equal(schema.url, origin + path);
+  assert.equal(
+    schema["@type"],
+    path === "/about" ? "AboutPage" : "TechArticle",
+  );
+  titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
+}
+assert.equal(titles.size, 5);
 console.log("SSR, metadata, icons and public sitemap verified");

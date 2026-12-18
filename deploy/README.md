@@ -47,3 +47,9 @@ API가 기획자 권한과 이미지 형식(JPEG·PNG·WebP, 최대 500KB 및 1,
 - 두 IAM 사용자는 각자 지정한 경로의 HTTPS `s3:PutObject`만 허용한다. 서버에서 키를 교체하면 API 컨테이너를 다시 생성한다. 브라우저나 GitHub 저장소에는 키를 넣지 않는다.
 - 같은 파일은 같은 키를 사용한다. 여러 공연이 같은 파일을 참조할 수 있어 포스터 제거·교체 시 객체를 삭제하지 않는다. 비공개 공연이라도 포스터 URL 자체는 공개 CDN에서 접근 가능하다.
 - CI의 기획자 테스트는 로컬 S3 대역과 브라우저 CDN 응답을 사용하며 AWS 계정이 필요 없다.
+
+## 검색엔진 소유권 확인
+
+운영 사이트는 Google Search Console(URL 접두어)과 네이버 서치어드바이저 모두 **HTML 파일 방식**으로 소유권을 확인했다. 두 서비스에서 받은 원본 파일을 서버의 `/var/www/seatflow/verification/`에 유지한다. [Nginx 설정](seatflow.nginx)은 해당 파일 두 개만 정확한 경로로 제공한다. 호스트 이전 시 파일도 복원하고 두 주소에서 HTTP 200과 원본 내용 일치를 확인한다. 앱 배포나 인증 완료 후에도 파일을 삭제하지 않는다.
+
+대안으로 HTML 태그 방식을 사용할 수 있다. 서버의 `~/seatflow/.env`에 발급된 태그의 content 값만 각각 `GOOGLE_SITE_VERIFICATION`, `NAVER_SITE_VERIFICATION`으로 설정한다. [Compose 설정](compose.yaml)의 web 환경 변수 두 항목도 서버에 반영하고 해당 버전의 web 컨테이너를 재생성한다. 빈 값은 태그를 출력하지 않는다. 운영 홈 HTML에서 값을 확인한 뒤 각 도구에서 인증을 완료하고 [사이트맵](https://seatflow.seungjuh.com/sitemap.xml)을 제출한다. 인증 후에도 값을 유지한다.

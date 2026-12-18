@@ -49,6 +49,8 @@ services:
     environment:
       API_ORIGIN: http://api:4200
       SITE_URL: https://seatflow.seungjuh.com
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      NAVER_SITE_VERIFICATION: ${NAVER_SITE_VERIFICATION:-}
     ports: ["127.0.0.1:13200:3200"]
     depends_on: [api]
     mem_limit: 256m

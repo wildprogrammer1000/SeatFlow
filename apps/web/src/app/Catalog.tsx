@@ -638,6 +638,10 @@ function Catalog({ events, event }: Initial) {
             <div className="intro">
               <small>LIVE PERFORMANCES</small>
               <h1>공연 찾기</h1>
+              <p>
+                SeatFlow(시트플로우)에서 실시간 좌석 선택부터 모의 결제까지
+                체험해 보세요.
+              </p>
             </div>
             <form
               key={filters.toString()}
@@ -832,6 +836,7 @@ function Catalog({ events, event }: Initial) {
           </div>
         )}
         <footer>
+          <Link href="/about">SeatFlow 소개 ↗</Link>
           <Link href="/docs">설계 문서 ↗</Link>
           <Link href="/journey">예매 시나리오 체험 ↗</Link>
           <Link href="/demo">좌석 체험 데모 ↗</Link>
