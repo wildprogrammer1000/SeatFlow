@@ -45,13 +45,23 @@ export async function generateMetadata({
           .join(" · ") +
         ". " +
         event.description
-      : "SeatFlow에서 재즈, 어쿠스틱, 클래식 등 다양한 공연을 검색하세요. 날짜별 공연 일정과 회차별 좌석, 가격을 확인하고 모의 예매를 체험할 수 있습니다.";
+      : "SeatFlow(시트플로우)에서 공연 일정을 찾고 실시간으로 좌석을 선택하세요. 예매 대기열과 좌석 선점부터 모의 결제, QR 티켓 발급과 입장 관리까지 체험할 수 있습니다.";
   const canonical = event ? eventUrl(event.id) : site.href;
   const index = !privateView && !filtered && (!id || !!event);
   const image = new URL("/seatflow-share.png", site).href;
-  const socialTitle = title + " | SeatFlow";
+  const home = !privateView && !filtered && !id;
+  const socialTitle = home
+    ? "SeatFlow(시트플로우) | 실시간 공연 좌석 예매 시스템"
+    : title + " | SeatFlow";
+  const naver = process.env.NAVER_SITE_VERIFICATION?.trim();
   return {
     title: { absolute: socialTitle },
+    verification: home
+      ? {
+          google: process.env.GOOGLE_SITE_VERIFICATION?.trim() || undefined,
+          other: naver ? { "naver-site-verification": naver } : undefined,
+        }
+      : undefined,
     description,
     robots: { index, follow: !privateView },
     ...(!privateView && (!id || event) ? { alternates: { canonical } } : {}),
@@ -107,11 +117,12 @@ export default async function Page({ searchParams }: Props) {
           },
         ],
       }
-    : events
+    : !id && !privateView && !params.q && !params.date && !params.showtime
       ? {
           "@context": "https://schema.org",
           "@type": "WebSite",
           name: "SeatFlow",
+          alternateName: "시트플로우",
           url: site.href,
           inLanguage: "ko-KR",
         }

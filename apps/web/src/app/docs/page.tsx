@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { publicPages, publicMetadata } from "../publicPages";
+import { PageSchema } from "../PageSchema";
 import {
   ArrowDown,
   ArrowLeft,
@@ -262,15 +264,17 @@ const pages = [
     Data,
   ],
 ] as const;
-export const metadata = { title: "설계 문서" };
-export default async function Docs({
-  searchParams,
-}: {
-  searchParams: Promise<{ section?: string }>;
-}) {
+type Props = { searchParams: Promise<{ section?: string | string[] }> };
+async function selected({ searchParams }: Props) {
   const { section } = await searchParams;
-  const [current, title, , intro, Content] =
-    pages.find(([id]) => id === section) ?? pages[0];
+  return pages.find(([id]) => id === section) ?? pages[0];
+}
+export async function generateMetadata(props: Props) {
+  const [id] = await selected(props);
+  return publicMetadata(id);
+}
+export default async function Docs(props: Props) {
+  const [current, title, , intro, Content] = await selected(props);
   return (
     <div className={s.docs}>
       <header>
@@ -294,7 +298,7 @@ export default async function Docs({
           {pages.map(([id, name, Icon]) => (
             <Link
               key={id}
-              href={id === "diagram" ? "/docs" : "/docs?section=" + id}
+              href={publicPages[id].path}
               aria-current={id === current ? "page" : undefined}
             >
               <Icon size={18} />
@@ -303,6 +307,7 @@ export default async function Docs({
           ))}
         </nav>
         <main key={current}>
+          <PageSchema id={current} />
           <h1>{title}</h1>
           <p>{intro}</p>
           <Content />

@@ -1,0 +1,99 @@
+.about {
+  background: #fcfcfa;
+  color: #142f30;
+  min-height: 100vh;
+  padding: 24px max(5%, (100% - 960px)/2) 72px;
+  letter-spacing: -0.03em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.about a {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 700;
+}
+.brand {
+  font: bold 25px Arial;
+  letter-spacing: -1.2px;
+  width: fit-content;
+}
+.brand svg {
+  transform: rotate(-20deg);
+}
+.about svg {
+  color: #007561;
+  flex: none;
+}
+.hero {
+  background: #094f47;
+  color: white;
+  padding: clamp(22px, 5vw, 56px);
+  margin-top: 28px;
+  border-radius: 22px;
+}
+.hero small {
+  font-size: 14px;
+  color: #adebd8;
+  font-weight: bold;
+}
+.hero h1 {
+  font-size: clamp(24px, 5vw, 44px);
+  letter-spacing: -0.055em;
+  font-weight: 750;
+  margin: 10px 0;
+}
+.about p {
+  line-height: 1.8;
+  margin-top: 12px;
+  color: #45615e;
+}
+.hero p {
+  color: #e2f6f1;
+  max-width: 640px;
+}
+.hero a {
+  width: fit-content;
+  background: #c9f7e5;
+  color: #094f47;
+  padding: 11px 18px;
+  border-radius: 10px;
+  margin-top: 24px;
+}
+.about h2 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 44px 0 18px;
+}
+.roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+.roles article {
+  background: white;
+  border: 1px solid #dce6e2;
+  border-radius: 16px;
+  padding: 22px;
+}
+.roles h3 {
+  font-size: 19px;
+  font-weight: 700;
+  margin-top: 14px;
+}
+.roles p {
+  font-size: 15px;
+}
+.about nav {
+  margin-top: 26px;
+}
+.about nav a {
+  border-top: 1px solid #dce6e2;
+  justify-content: space-between;
+  padding: 16px 0;
+  color: #007561;
+}
+.about a:hover {
+  text-decoration: underline;
+}
