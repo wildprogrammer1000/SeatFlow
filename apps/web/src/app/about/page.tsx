@@ -77,6 +77,21 @@ export default function About() {
           </Link>
         ))}
       </nav>
+      <h2>방문 통계 안내</h2>
+      <p>
+        SeatFlow는 서비스 이용 흐름을 파악하기 위해 Google 애널리틱스(GA4)를
+        사용합니다. 방문 통계에는 분석 쿠키, 화면 종류, 유입 사이트, 기기 및
+        브라우저 정보가 사용됩니다. 검색어와 예매 번호는 페이지 주소에서
+        제외하며 광고 개인 최적화는 사용하지 않습니다. 브라우저에서 분석 쿠키를
+        차단하거나{" "}
+        <a
+          href="https://tools.google.com/dlpage/gaoptout"
+          style={{ display: "inline", textDecoration: "underline" }}
+        >
+          Google 애널리틱스 차단 도구
+        </a>
+        를 사용할 수 있습니다.
+      </p>
     </main>
   );
 }

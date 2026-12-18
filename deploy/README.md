@@ -53,3 +53,9 @@ API가 기획자 권한과 이미지 형식(JPEG·PNG·WebP, 최대 500KB 및 1,
 운영 사이트는 Google Search Console(URL 접두어)과 네이버 서치어드바이저 모두 **HTML 파일 방식**으로 소유권을 확인했다. 두 서비스에서 받은 원본 파일을 서버의 `/var/www/seatflow/verification/`에 유지한다. [Nginx 설정](seatflow.nginx)은 해당 파일 두 개만 정확한 경로로 제공한다. 호스트 이전 시 파일도 복원하고 두 주소에서 HTTP 200과 원본 내용 일치를 확인한다. 앱 배포나 인증 완료 후에도 파일을 삭제하지 않는다.
 
 대안으로 HTML 태그 방식을 사용할 수 있다. 서버의 `~/seatflow/.env`에 발급된 태그의 content 값만 각각 `GOOGLE_SITE_VERIFICATION`, `NAVER_SITE_VERIFICATION`으로 설정한다. [Compose 설정](compose.yaml)의 web 환경 변수 두 항목도 서버에 반영하고 해당 버전의 web 컨테이너를 재생성한다. 빈 값은 태그를 출력하지 않는다. 운영 홈 HTML에서 값을 확인한 뒤 각 도구에서 인증을 완료하고 [사이트맵](https://seatflow.seungjuh.com/sitemap.xml)을 제출한다. 인증 후에도 값을 유지한다.
+
+## GA4 방문 통계
+
+운영 호스트와 SITE_URL이 모두 seatflow.seungjuh.com인 프로덕션 빌드에서만 SeatFlow Web 스트림을 사용한다. 자동 페이지 조회와 향상된 측정은 끈 상태로 유지한다. 화면 전환은 허용된 경로로 변환해 직접 집계하며, 공연 상세와 검색은 통계에서 각각 `/performance`, `/search`로 표시된다. 같은 화면에서 필터나 예매 번호만 변경되면 다시 기록하지 않는다.
+
+로컬에서 `pnpm --filter web build` 후 `SITE_URL=https://seatflow.seungjuh.com pnpm --filter web exec next start -H 127.0.0.1 -p 3212`를 실행하고 다른 터미널에서 `BROWSER_CHANNEL=chrome node tests/analytics.browser.mjs`로 확인한다. 테스트는 실제 Google 태그를 로드하지만 수집 요청은 가로채 운영 통계에 기록하지 않는다.
