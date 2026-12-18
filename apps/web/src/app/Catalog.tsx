@@ -832,6 +832,7 @@ function Catalog({ events, event }: Initial) {
           </div>
         )}
         <footer>
+          <Link href="/docs">설계 문서 ↗</Link>
           <Link href="/journey">예매 시나리오 체험 ↗</Link>
           <Link href="/demo">좌석 체험 데모 ↗</Link>
         </footer>
