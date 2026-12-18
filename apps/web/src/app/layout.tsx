@@ -1,4 +1,6 @@
 import "./globals.css";
+import { headers } from "next/headers";
+import Analytics from "./Analytics";
 
 // A cached page would reuse a previous request’s CSP nonce.
 export const dynamic = "force-dynamic";
@@ -10,10 +12,23 @@ export const metadata: Metadata = {
   applicationName: "SeatFlow",
   robots: { index: false, follow: false },
 };
-export default function Layout({ children }: { children: React.ReactNode }) {
+export default async function Layout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const request = await headers();
+  const nonce = request.get("x-nonce");
+  const analytics =
+    process.env.NODE_ENV === "production" &&
+    site.origin === "https://seatflow.seungjuh.com" &&
+    request.get("host") === site.host;
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        {children}
+        {analytics && nonce && <Analytics nonce={nonce} />}
+      </body>
     </html>
   );
 }
