@@ -1,6 +1,6 @@
 # SeatFlow 기술 포트폴리오
 
-[공개 체험](https://seatflow.seungjuh.com) · [로컬 실행](../README.md) · [기획과 완료 기준](01-phase-plan.md) · [단일 서버 운영](../deploy/README.md)
+[공개 체험](https://seatflow.seungjuh.com) · [로컬 실행](local.md) · [기획과 완료 기준](01-phase-plan.md) · [단일 서버 운영](../deploy/README.md)
 
 | 주제 | 설계·검증 | 시연 |
 |---|---|---|
