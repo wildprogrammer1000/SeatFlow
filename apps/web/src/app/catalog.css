@@ -47,12 +47,6 @@
   font: bold 25px Arial;
   letter-spacing: -1.2px;
 }
-.catalog .brand svg {
-  color: var(--teal);
-  width: 30px;
-  height: 30px;
-  transform: rotate(-20deg);
-}
 .catalog nav {
   gap: 20px;
   font-size: 14px;

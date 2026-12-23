@@ -1,4 +1,5 @@
 "use client";
+import BrandIcon from "./BrandIcon";
 import { Suspense, useState, useRef } from "react";
 import {
   QueryClient,
@@ -13,7 +14,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Search,
-  Ticket,
   UserRound,
   X,
   MapPin,
@@ -575,7 +575,7 @@ function Catalog({ events, event }: Initial) {
       <header>
         <div>
           <Link className="brand" href="/">
-            <Ticket />
+            <BrandIcon />
             SeatFlow
           </Link>
           <nav>

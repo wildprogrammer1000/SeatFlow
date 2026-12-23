@@ -1,11 +1,6 @@
+import BrandIcon from "../BrandIcon";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Ticket,
-  ScanLine,
-  Armchair,
-  PanelsTopLeft,
-} from "lucide-react";
+import { ArrowRight, ScanLine, Armchair, PanelsTopLeft } from "lucide-react";
 import { PageSchema } from "../PageSchema";
 import { publicMetadata, publicPages } from "../publicPages";
 import s from "./about.module.css";
@@ -33,7 +28,7 @@ export default function About() {
     <main className={s.about}>
       <PageSchema id="about" />
       <Link className={s.brand} href="/">
-        <Ticket /> SeatFlow
+        <BrandIcon /> SeatFlow
       </Link>
       <section className={s.hero}>
         <small>프로젝트 소개</small>

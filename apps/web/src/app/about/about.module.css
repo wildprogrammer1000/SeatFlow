@@ -18,9 +18,6 @@
   letter-spacing: -1.2px;
   width: fit-content;
 }
-.brand svg {
-  transform: rotate(-20deg);
-}
 .about svg {
   color: #007561;
   flex: none;

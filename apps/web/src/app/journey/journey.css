@@ -43,10 +43,6 @@
   font-weight: 800;
   letter-spacing: -1px;
 }
-.journey header svg {
-  color: var(--green);
-  transform: rotate(-25deg);
-}
 .journey :is(nav, .tabs) button {
   font-size: 14px;
   padding: 9px 14px;
