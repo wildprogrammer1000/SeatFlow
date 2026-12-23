@@ -36,12 +36,6 @@
   font: bold 25px Arial;
   letter-spacing: -1.2px;
 }
-.docs header a:first-child svg {
-  width: 30px;
-  height: 30px;
-  transform: rotate(-20deg);
-  color: var(--green);
-}
 .layout {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);

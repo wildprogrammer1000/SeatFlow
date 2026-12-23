@@ -1,3 +1,4 @@
+import BrandIcon from "../BrandIcon";
 import Link from "next/link";
 import { publicPages, publicMetadata } from "../publicPages";
 import { PageSchema } from "../PageSchema";
@@ -12,7 +13,6 @@ import {
   Layers,
   Network,
   Server,
-  Ticket,
   Waypoints,
   Braces,
   Workflow,
@@ -280,7 +280,7 @@ export default async function Docs(props: Props) {
       <header>
         <div>
           <Link href="/">
-            <Ticket />
+            <BrandIcon />
             SeatFlow
           </Link>
           <Link href="/">

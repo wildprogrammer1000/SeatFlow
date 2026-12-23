@@ -1,4 +1,5 @@
 "use client";
+import BrandIcon from "../BrandIcon";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -8,7 +9,6 @@ import {
   useMutation,
 } from "@tanstack/react-query";
 import {
-  Ticket,
   CalendarDays,
   LayoutGrid,
   ChartNoAxesCombined,
@@ -566,7 +566,7 @@ function Panel() {
     <main className="studio">
       <header>
         <Link href="/">
-          <Ticket /> SeatFlow
+          <BrandIcon /> SeatFlow
         </Link>
         <span>기획자 센터</span>
         <Link href="/">

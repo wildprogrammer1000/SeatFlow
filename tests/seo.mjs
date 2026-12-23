@@ -52,7 +52,8 @@ assert(home.includes('rel="apple-touch-icon"'));
 assert(home.includes('rel="icon"'));
 for (const path of [
   "/favicon.ico",
-  "/icon.svg",
+  "/icon.png",
+  "/logo.png",
   "/apple-icon.png",
   "/seatflow-share.png",
 ]) {

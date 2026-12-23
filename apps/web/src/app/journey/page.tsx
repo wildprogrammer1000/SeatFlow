@@ -1,11 +1,11 @@
 "use client";
+import BrandIcon from "../BrandIcon";
 import Link from "next/link";
 import { useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   RotateCcw,
-  Ticket,
   Database,
   MapPin,
   CalendarDays,
@@ -102,7 +102,7 @@ export default function Journey() {
       <header>
         <div>
           <Link href="/">
-            <Ticket /> SeatFlow
+            <BrandIcon /> SeatFlow
           </Link>
           <nav>
             {(["관객", "기획자", "입장 담당자"] as const).map((r) => (
